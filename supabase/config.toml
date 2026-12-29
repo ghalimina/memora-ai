@@ -1,0 +1,38 @@
+project_id = "memora-ai"
+
+[db]
+major_version = 17
+
+[auth]
+# The consent page is served here. No slash at the end, or its path breaks.
+site_url = "http://localhost:3000"
+additional_redirect_urls = ["memora://auth"]
+minimum_password_length = 10
+
+[auth.email]
+enable_confirmations = true
+
+[auth.oauth_server]
+enabled = true
+authorization_url_path = "/oauth/consent"
+allow_dynamic_registration = true
+
+# Every function checks the token itself (_shared/http.ts), against the project's public keys.
+[functions.transcribe]
+verify_jwt = false
+import_map = "./functions/deno.json"
+[functions.analyze]
+verify_jwt = false
+import_map = "./functions/deno.json"
+[functions.embed]
+verify_jwt = false
+import_map = "./functions/deno.json"
+[functions.ask]
+verify_jwt = false
+import_map = "./functions/deno.json"
+[functions.delete-account]
+verify_jwt = false
+import_map = "./functions/deno.json"
+[functions.mcp]
+verify_jwt = false
+import_map = "./functions/deno.json"

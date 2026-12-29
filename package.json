@@ -1,0 +1,23 @@
+{
+  "name": "memora-ai",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test \"supabase/**/*.test.ts\""
+  },
+  "devDependencies": {
+    "@electric-sql/pglite": "^0.6.4",
+    "@electric-sql/pglite-pgvector": "^0.2.0",
+    "@electric-sql/pglite-socket": "^0.3.5",
+    "@modelcontextprotocol/client": "^2.6.0",
+    "@modelcontextprotocol/server": "^2.6.0",
+    "@supabase/middleware": "^1.0.0",
+    "@supabase/server": "^1.10.0",
+    "@supabase/supabase-js": "^2.121.0",
+    "@types/node": "^26.6.12",
+    "esbuild": "^0.28.2",
+    "puppeteer-core": "^26.3.0",
+    "typescript": "^7.1.2",
+    "zod": "^4.6.7"
+  }
+}

@@ -1,0 +1,163 @@
+// The steps from audio to answers. The Edge Functions only check the user and call these.
+import type { createAI, Message } from "./ai.ts";
+import { AllProvidersFailed } from "./ai.ts";
+import { cachedAnswer } from "./answer-cache.ts";
+import { toOriginalMs, type Range } from "./silence.ts";
+import * as ev from "./evidence.ts";
+
+export type Deps = {
+  admin: { rpc(name: string, args: Record<string, unknown>): PromiseLike<{ data: any; error: any }> };
+  audio: { download(path: string): Promise<Uint8Array>; remove(path: string): Promise<void>; exists(path: string): Promise<boolean> };
+  ai: ReturnType<typeof createAI>;
+  limits: { audioSeconds: number; questions: number };
+};
+
+/** An error whose code is safe to show to the app. */
+export class AppError extends Error {
+  code: string;
+  status: number;
+  constructor(code: string, status: number) { super(code); this.code = code; this.status = status; }
+}
+
+const KNOWN: Record<string, number> = { not_found: 404, consent_required: 403, transcript_not_ready: 409 };
+
+async function rpc(d: Deps, name: string, args: Record<string, unknown>): Promise<any> {
+  const { data, error } = await d.admin.rpc(name, args);
+  if (!error) return data;
+  if (KNOWN[error.message]) throw new AppError(error.message, KNOWN[error.message]);
+  throw new Error(`${name}: ${error.message}`);
+}
+
+const quota = (d: Deps, user: string, audio: number, questions: number) =>
+  rpc(d, "use_quota", { p_user: user, p_audio_seconds: audio, p_questions: questions, p_max_audio: d.limits.audioSeconds, p_max_questions: d.limits.questions });
+
+/** Marks the step so the app can show it and retry it, then turns the error into one the app understands. */
+async function failed(d: Deps, session: string, step: string, e: unknown, chunk: number | null = null): Promise<never> {
+  const wait = (e instanceof AllProvidersFailed && e.quota) || (e instanceof AppError && e.code === "quota_reached");
+  await rpc(d, "fail_step", { p_session: session, p_step: step, p_quota: wait, p_chunk: chunk });
+  if (wait) throw new AppError("quota_reached", 429);
+  if (e instanceof AllProvidersFailed) throw new AppError("ai_unavailable", 503);
+  throw e;
+}
+
+async function askJson(d: Deps, messages: Message[], jsonSchema: { name: string; schema: unknown }, maxTokens: number): Promise<any> {
+  return JSON.parse((await d.ai.chat(messages, { jsonSchema, maxTokens })).value);
+}
+
+function readRanges(v: unknown): Range[] {
+  const r = Array.isArray(v) ? v as Range[] : [];
+  let at = 0;
+  for (const x of r) {
+    if (!Number.isFinite(x?.start) || !Number.isFinite(x?.end) || x.start < at || x.end <= x.start) throw new AppError("bad_ranges", 400);
+    at = x.end;
+  }
+  if (!r.length) throw new AppError("bad_ranges", 400);
+  return r;
+}
+
+/** Deletes the audio, then checks that it is really gone before recording the time. */
+async function deleteAudio(d: Deps, session: string, chunk: number, path: string): Promise<boolean> {
+  await d.audio.remove(path);
+  if (await d.audio.exists(path)) return false;
+  await rpc(d, "mark_audio_deleted", { p_session: session, p_chunk: chunk });
+  return true;
+}
+
+export async function transcribe(d: Deps, user: string, session: string, chunk: number) {
+  const c = await rpc(d, "claim_chunk", { p_user: user, p_session: session, p_chunk: chunk });
+  if (c.state !== "claimed") return { state: c.state as "done" | "busy" };
+  let charged = 0;
+  try {
+    const ranges = readRanges(c.ranges);
+    const audio = await d.audio.download(c.path);
+    // The app reports the length, so the file size is used as a lower limit (32 KB a second is uncompressed speech).
+    const seconds = Math.ceil(Math.max(ranges.reduce((n, r) => n + r.end - r.start, 0) / 1000, audio.length / 32_000));
+    if (!await quota(d, user, seconds, 0)) throw new AppError("quota_reached", 429);
+    charged = seconds;
+    const ext = c.path.split(".").pop();
+    const { value } = await d.ai.transcribe(audio, { filename: `audio.${ext}`, language: c.language ?? undefined });
+    const part = { index: chunk, ranges };
+    const segments = value.segments.filter((s) => !ev.isInvention(s.text)).map((s) => {
+      const start_ms = Math.round(toOriginalMs(part, s.start * 1000));
+      return { start_ms, end_ms: Math.max(start_ms, Math.round(toOriginalMs(part, s.end * 1000, "end"))), text: s.text };
+    });
+    await rpc(d, "save_transcript", { p_session: session, p_chunk: chunk, p_segments: segments, p_language: value.language ?? null });
+  } catch (e) {
+    if (charged) await quota(d, user, -charged, 0);
+    return failed(d, session, "transcribe", e, chunk);
+  }
+  // The transcript is saved. If deleting fails now, the app shows that the audio still exists and can retry.
+  const audioDeleted = c.keep_audio ? false : await deleteAudio(d, session, chunk, c.path).catch(() => false);
+  return { state: "done" as const, audio_deleted: audioDeleted };
+}
+
+export async function analyze(d: Deps, user: string, session: string) {
+  const s = await rpc(d, "load_session", { p_user: user, p_session: session, p_status: "analyzing" });
+  try {
+    const lines: ev.Line[] = s.segments;
+    let result: ev.Analysis = { title: s.title, overview: "", key_points: [], decisions: [], follow_ups: [], tasks: [] };
+    if (lines.length) {
+      const cal = ev.calendar(s.started_at, s.time_zone);
+      const windows = ev.splitWindows(lines), parts: ev.Analysis[] = [];
+      for (let i = 0; i < windows.length; i += 3) {
+        parts.push(...await Promise.all(windows.slice(i, i + 3).map(async (w) =>
+          ev.checkAnalysis(await askJson(d, ev.analysisPrompt(w, cal), ev.ANALYSIS_SCHEMA, 2000), w, s.started_at))));
+      }
+      const head = parts.length === 1 ? parts[0] : await askJson(d, ev.mergePrompt(parts), ev.MERGE_SCHEMA, 600);
+      const all = <K extends "key_points" | "decisions" | "follow_ups" | "tasks">(k: K) => ev.dedupe(parts.flatMap((p) => p[k] as ev.Item[])) as ev.Analysis[K];
+      result = { title: String(head.title ?? "").slice(0, 120), overview: String(head.overview ?? "").slice(0, 2000),
+        key_points: all("key_points").slice(0, 15), decisions: all("decisions"), follow_ups: all("follow_ups"), tasks: all("tasks") };
+    }
+    await rpc(d, "save_analysis", { p_session: session, p_result: result });
+    return { decisions: result.decisions.length, tasks: result.tasks.length };
+  } catch (e) { return failed(d, session, "analyze", e); }
+}
+
+export async function embed(d: Deps, user: string, session: string) {
+  const s = await rpc(d, "load_session", { p_user: user, p_session: session, p_status: "indexing" });
+  try {
+    const passages = ev.toPassages(s.segments), chunks: unknown[] = [];
+    for (let i = 0; i < passages.length; i += 32) {
+      const batch = passages.slice(i, i + 32);
+      const { value } = await d.ai.embed(batch.map((p) => p.content));
+      batch.forEach((p, k) => chunks.push({ ...p, embedding: JSON.stringify(value[k]) }));
+    }
+    await rpc(d, "save_index", { p_session: session, p_chunks: chunks });
+    return { passages: chunks.length };
+  } catch (e) { return failed(d, session, "embed", e); }
+}
+
+export type AskInput = { workspaceId: string; question: string; localDate: string; language: "ar" | "en"; history: { role: "user" | "assistant"; content: string }[] };
+
+export async function ask(d: Deps, user: string, a: AskInput): Promise<ev.Answer & { cached: boolean }> {
+  const lastQuestion = a.history.filter((m) => m.role === "user").at(-1)?.content;
+  const query = lastQuestion ? `${lastQuestion}\n${a.question}` : a.question;
+  const want = ev.intents(a.question);
+  // Checks membership before the cache is touched.
+  await rpc(d, "ask_context", { p_user: user, p_workspace: a.workspaceId, p_query: "", p_embedding: null, p_tasks: false, p_decisions: false, p_latest: false });
+  let answer: ev.Answer, cached: boolean, charged = false;
+  try {
+    ({ answer, cached } = await cachedAnswer(d.admin, { ...a, historyLength: a.history.length }, async () => {
+      if (!await quota(d, user, 0, 1)) throw new AppError("quota_reached", 429);
+      charged = true;
+      const vector = (await d.ai.embed([query])).value[0];
+      const items: ev.ContextItem[] = await rpc(d, "ask_context", {
+        p_user: user, p_workspace: a.workspaceId, p_query: query, p_embedding: JSON.stringify(vector),
+        p_tasks: want.tasks, p_decisions: want.decisions, p_latest: want.latest,
+      });
+      const useful = ev.relevant(items);
+      if (!useful.length) return ev.NOT_FOUND;
+      const { lines, prompt } = ev.sourceList(useful);
+      return ev.checkAnswer(await askJson(d, ev.answerPrompt(a.question, prompt, a.localDate, a.language, a.history), ev.ANSWER_SCHEMA, 1000), lines);
+    }));
+  } catch (e) {
+    if (charged) await quota(d, user, 0, -1);
+    if (e instanceof AllProvidersFailed) throw new AppError(e.quota ? "quota_reached" : "ai_unavailable", e.quota ? 429 : 503);
+    throw e;
+  }
+  await rpc(d, "save_chat", {
+    p_user: user, p_workspace: a.workspaceId, p_question: a.question, p_grounded: answer.grounded,
+    p_answer: answer.statements.map((s) => s.text).join("\n"), p_citations: answer.statements.map((s) => s.citations),
+  });
+  return { ...answer, cached };
+}

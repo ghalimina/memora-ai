@@ -1,0 +1,176 @@
+// Takes a recording from this phone to finished notes. Every step is saved, so closing the app, losing the
+// connection or reaching the free limit only pauses it. The audio leaves the phone only once its text is saved.
+import { useSyncExternalStore } from "react";
+import { getCalendars } from "expo-localization";
+import { Directory, File, Paths } from "expo-file-system";
+import audio from "@audio";
+import { POLICY_VERSION } from "../../../../content/legal.mjs";
+import { planAudio, type Range } from "../../../../supabase/functions/_shared/silence.ts";
+import { callFunction, errorCode, supabase, SUPABASE_KEY, SUPABASE_URL } from "./supabase";
+
+export type Step = "prepare" | "upload" | "transcribe" | "analyze" | "embed";
+type Part = { ranges: Range[]; file: string; uploaded: boolean; done: boolean };
+export type Job = {
+  id: string; userId: string; workspaceId: string; file: string; source: "recording" | "upload"; title: string;
+  startedAt: string; timeZone: string; keepAudio: boolean; language: "ar" | "en" | null;
+  state: "recording" | "queued" | "working" | "waiting" | "failed"; step: Step; error?: string;
+  durationMs?: number; parts?: Part[];
+};
+
+const KEY = "jobs", WINDOW_MS = 250;
+const WAIT = new Set(["offline", "quota_reached", "ai_unavailable", "busy"]);
+let jobs: Job[] = JSON.parse(localStorage.getItem(KEY) ?? "[]");
+const listeners = new Set<() => void>(), finished = new Set<() => void>();
+
+function save(next: Job[]) {
+  jobs = next;
+  localStorage.setItem(KEY, JSON.stringify(jobs));
+  listeners.forEach((f) => f());
+}
+const find = (id: string) => jobs.find((j) => j.id === id);
+const update = (id: string, change: Partial<Job>) => save(jobs.map((j) => (j.id === id ? { ...j, ...change } : j)));
+const subscribe = (f: () => void) => { listeners.add(f); return () => { listeners.delete(f); }; };
+
+export const useJobs = () => useSyncExternalStore(subscribe, () => jobs, () => jobs);
+/** Tells screens to load again when notes are ready or deleted. */
+export function onFinished(f: () => void) { finished.add(f); return () => { finished.delete(f); }; }
+
+// The app's folder can move after an update, so only the part after it is saved.
+const root = () => Paths.document;
+const folder = (id: string) => new Directory(root(), "recordings", id);
+const inFolder = (id: string, name: string) => new File(folder(id), name);
+
+export function addJob(j: Omit<Job, "timeZone" | "step" | "startedAt"> & { startedAt?: string }) {
+  save([{ ...j, startedAt: j.startedAt ?? new Date().toISOString(), timeZone: getCalendars()[0]?.timeZone ?? "Africa/Cairo", step: "prepare" }, ...jobs]);
+}
+
+/** Copies a chosen file into the app, since the system may remove its own copy at any time. */
+export async function addUpload(uri: string, name: string, job: Pick<Job, "id" | "userId" | "workspaceId" | "keepAudio" | "language">) {
+  const ext = /\.\w{2,4}$/.exec(name)?.[0].toLowerCase() ?? ".m4a";
+  folder(job.id).create({ intermediates: true, idempotent: true });
+  await new File(uri).copy(inFolder(job.id, `original${ext}`));
+  addJob({ ...job, file: `original${ext}`, source: "upload", title: name.replace(/\.\w{2,4}$/, "").slice(0, 200), state: "queued" });
+  void run();
+}
+
+/** Moves a finished recording into the job's folder and starts processing. */
+export async function recordingStopped(id: string, uri: string | null) {
+  const j = find(id);
+  if (!j || j.state !== "recording") return;
+  // The app's folder can have a new address after an update, so the saved one is only the first guess.
+  const saved = new File(uri ?? j.file), from = saved.exists ? saved : new File(root(), ...j.file.split("/").slice(-2)), name = `original${from.extension}`;
+  if (!from.exists || !from.size) return update(id, { state: "failed", error: "audio_missing" });
+  folder(id).create({ intermediates: true, idempotent: true });
+  await from.move(inFolder(id, name));
+  update(id, { file: name, state: "queued" });
+  void run();
+}
+
+export function forget(id: string) {
+  const f = folder(id);
+  if (f.exists) f.delete();
+  save(jobs.filter((j) => j.id !== id));
+}
+export function retry(id: string) { update(id, { state: "queued", error: undefined }); void run(); }
+
+/** After a crash or a restart: closes what was being recorded, and continues everything that was waiting. */
+export async function resume(recordingNow: string | null) {
+  for (const j of jobs) {
+    if (j.state === "recording" && j.id !== recordingNow) await recordingStopped(j.id, null);
+    else if (j.state === "working" && !running) update(j.id, { state: "queued" });
+    else if (j.state === "waiting") update(j.id, { state: "queued" });
+  }
+  void run();
+}
+
+let running = false;
+async function run() {
+  if (running) return;
+  running = true;
+  try {
+    const user = (await supabase.auth.getSession()).data.session?.user.id;
+    for (let j; (j = jobs.findLast((x) => x.state === "queued" && x.userId === user));) {
+      update(j.id, { state: "working", error: undefined });
+      try {
+        await processJob(j.id);
+        finished.forEach((f) => f());
+      } catch (e) {
+        if (!find(j.id)) continue; // deleted while it was running
+        const code = await errorCode(e);
+        update(j.id, { state: WAIT.has(code) ? "waiting" : "failed", error: code });
+      }
+    }
+  } finally { running = false; }
+}
+
+const fail = (code: string): never => { throw Object.assign(new Error(code), { code }); };
+const check = <T,>(r: { data: T; error: any }): T => { if (r.error) throw r.error; return r.data; };
+
+async function processJob(id: string) {
+  const job = () => find(id) ?? fail("not_found");
+  const setPart = (i: number, change: Partial<Part>) => update(id, { parts: job().parts!.map((p, k) => (k === i ? { ...p, ...change } : p)) });
+
+  if (!job().parts) {
+    update(id, { step: "prepare" });
+    if (!audio) return fail("unreadable_audio");
+    const uri = inFolder(id, job().file).uri;
+    const { durationMs, levels } = await audio.measure(uri, WINDOW_MS);
+    const { chunks } = planAudio(levels.map((db, i) => ({ t: i * WINDOW_MS, db })), Math.round(durationMs));
+    const files = await audio.cut(uri, new Directory(folder(id), "parts").uri, chunks.map((c) => c.ranges.flatMap((r) => [r.start, r.end])));
+    if (!files.length) return fail("unreadable_audio");
+    update(id, { durationMs: Math.round(durationMs), parts: files.map((f, i) => ({ ranges: chunks[i].ranges, file: `parts/${f.split("/").pop()}`, uploaded: false, done: false })) });
+  }
+
+  update(id, { step: "upload" });
+  const j = job(), parts = j.parts!;
+  const path = (i: number) => `${j.userId}/${id}/${i}.${parts[i].file.split(".").pop()}`;
+  const made = await supabase.from("sessions").insert({ id, workspace_id: j.workspaceId, title: j.title, source: j.source, language: j.language,
+    started_at: j.startedAt, time_zone: j.timeZone, duration_ms: j.durationMs, chunk_count: parts.length, keep_audio: j.keepAudio });
+  if (made.error && made.error.code !== "23505") throw made.error; // 23505: made in an earlier try
+  if (!made.error) check(await supabase.from("consents").insert({ kind: "recording", policy_version: POLICY_VERSION, session_id: id }));
+  check(await supabase.from("session_chunks").upsert(
+    parts.map((p, i) => ({ session_id: id, workspace_id: j.workspaceId, chunk_index: i, path: path(i), ranges: p.ranges })),
+    { onConflict: "session_id,chunk_index", ignoreDuplicates: true }));
+
+  for (let i = 0; i < parts.length; i++) {
+    if (job().parts![i].uploaded) continue;
+    await upload(inFolder(id, parts[i].file), path(i));
+    setPart(i, { uploaded: true });
+  }
+
+  update(id, { step: "transcribe" });
+  const todo = parts.map((_, i) => i).filter((i) => !job().parts![i].done);
+  await Promise.all([0, 1].map(async () => {
+    for (let i; (i = todo.shift()) !== undefined;) {
+      const r = await callFunction<{ state: "done" | "busy" }>("transcribe", { session_id: id, chunk_index: i });
+      if (r.state === "busy") return fail("busy");
+      setPart(i, { done: true });
+    }
+  }));
+
+  update(id, { step: "analyze" });
+  await callFunction("analyze", { session_id: id });
+  update(id, { step: "embed" });
+  await callFunction("embed", { session_id: id });
+  forget(id); // the text is saved, so the phone's copy goes too
+}
+
+const TYPES: Record<string, string> = { m4a: "audio/mp4", wav: "audio/wav" };
+async function upload(file: File, path: string) {
+  const token = (await supabase.auth.getSession()).data.session?.access_token;
+  const r = await file.upload(`${SUPABASE_URL}/storage/v1/object/audio/${path}`, {
+    headers: { authorization: `Bearer ${token}`, apikey: SUPABASE_KEY }, mimeType: TYPES[file.extension.slice(1)] ?? "application/octet-stream",
+  });
+  if (r.status < 300 || /Duplicate|already exists/i.test(r.body)) return;
+  fail(r.status >= 500 ? "offline" : "upload_failed");
+}
+
+/** Deletes a session everywhere: stored audio first, then the notes, then this phone. */
+export async function deleteSession(id: string, userId: string) {
+  const bucket = supabase.storage.from("audio");
+  const files = check(await bucket.list(`${userId}/${id}`, { limit: 1000 })) ?? [];
+  if (files.length) check(await bucket.remove(files.map((f) => `${userId}/${id}/${f.name}`)));
+  check(await supabase.from("sessions").delete().eq("id", id));
+  forget(id);
+  finished.forEach((f) => f());
+}

@@ -1,0 +1,49 @@
+# MEMORA AI
+
+Records the conversations you choose, writes the notes, decisions and tasks, and answers questions only from what was really said. Every item opens the sentence it came from. AI assistants can connect through a read-only MCP server.
+
+| Folder | What it is |
+| --- | --- |
+| `apps/mobile` | The iOS and Android app (Expo). `modules/memora-audio` measures and cuts audio on the phone |
+| `apps/web` | Static site: assistant consent page, privacy policy, terms |
+| `supabase` | Database with its access rules, and the server functions, including the MCP server |
+| `local-ai` | Optional backup AI on our own PC |
+| `content` | Privacy policy and terms, shared by the app and the site |
+
+## Check it
+
+Needs Node 24. Chrome is needed for the last two.
+
+```
+npm install
+npm test                                      # database rules, pipeline, functions, MCP
+npx tsc -p .
+node --test apps/web/consent.test.mjs         # consent page in a real browser
+```
+
+The app walkthrough runs the real database rules and functions locally, with sign-in, storage and AI answers simulated. It needs [PostgREST 13](https://github.com/PostgREST/postgrest/releases) and a web build of the app:
+
+```
+cd apps/mobile && npm install
+EXPO_PUBLIC_SUPABASE_URL=http://127.0.0.1:54999 EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY=x npx expo export -p web
+cd ../.. && POSTGREST=/path/to/postgrest node --test apps/mobile/e2e/app.test.ts
+```
+
+## Set it up
+
+1. Copy `.env.example` to `.env` and fill it in. Never commit it.
+2. Website: `node --env-file=.env apps/web/build.mjs`, then `npx wrangler pages deploy apps/web/dist --project-name memora-ai`.
+3. In `supabase/config.toml`, set `site_url` to the website's address, without a slash at the end.
+4. Server:
+   ```
+   npx supabase login
+   npx supabase link --project-ref <ref>
+   npx supabase db push
+   npx supabase config push
+   npx supabase secrets set --env-file .env.functions
+   npx supabase functions deploy
+   ```
+   `.env.functions` holds only the AI settings from `.env`.
+5. App: copy `apps/mobile/.env.example` to `apps/mobile/.env`, then `npx eas-cli build --profile preview -p android`.
+   iOS is built on Codemagic with `codemagic.yaml`: connect the repository to a personal account without billing, add the three app settings to a variable group named `memora`, and start "iOS simulator" by hand. A build for real iPhones also needs an Apple Developer account.
+6. Claude: Settings, Connectors, add a custom connector with `https://<ref>.supabase.co/functions/v1/mcp`.

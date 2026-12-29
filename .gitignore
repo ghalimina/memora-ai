@@ -1,0 +1,12 @@
+.env
+.env.*
+!.env.example
+.local/
+node_modules/
+dist/
+__pycache__/
+*.keystore
+*.jks
+*.p8
+*.p12
+*.mobileprovision

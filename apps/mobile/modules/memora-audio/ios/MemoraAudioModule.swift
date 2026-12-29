@@ -1,0 +1,71 @@
+import Accelerate
+import AVFoundation
+import ExpoModulesCore
+
+final class UnreadableAudio: Exception, @unchecked Sendable {
+  override var code: String { "unreadable_audio" }
+  override var reason: String { "This audio file cannot be read" }
+}
+
+public class MemoraAudioModule: Module {
+  public func definition() -> ModuleDefinition {
+    Name("MemoraAudio")
+
+    AsyncFunction("measure") { (uri: URL, windowMs: Double) -> [String: Any] in
+      let file = try self.open(uri)
+      let format = file.processingFormat
+      let window = AVAudioFrameCount(max(1, format.sampleRate * windowMs / 1000))
+      guard let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: window) else { throw UnreadableAudio() }
+      var levels: [Double] = []
+      while file.framePosition < file.length {
+        try file.read(into: buffer, frameCount: window)
+        if buffer.frameLength == 0 { break }
+        guard let data = buffer.floatChannelData else { throw UnreadableAudio() }
+        var loudest: Float = 0
+        for channel in 0..<Int(format.channelCount) {
+          var rms: Float = 0
+          vDSP_rmsqv(data[channel], 1, &rms, vDSP_Length(buffer.frameLength))
+          loudest = max(loudest, rms)
+        }
+        levels.append(20 * log10(Double(max(loudest, 0.00001))))
+      }
+      return ["durationMs": Double(file.length) / format.sampleRate * 1000, "levels": levels]
+    }
+
+    AsyncFunction("cut") { (uri: URL, outputDir: URL, chunks: [[Double]]) -> [String] in
+      let input = try self.open(uri)
+      let format = input.processingFormat
+      let settings: [String: Any] = [
+        AVFormatIDKey: kAudioFormatMPEG4AAC,
+        AVSampleRateKey: format.sampleRate,
+        AVNumberOfChannelsKey: format.channelCount,
+        AVEncoderAudioQualityKey: AVAudioQuality.medium.rawValue
+      ]
+      guard let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 32768) else { throw UnreadableAudio() }
+      try FileManager.default.createDirectory(at: outputDir, withIntermediateDirectories: true)
+      var results: [String] = []
+      for (index, times) in chunks.enumerated() {
+        let url = outputDir.appendingPathComponent("\(index).m4a")
+        try? FileManager.default.removeItem(at: url)
+        // The file is completed when `output` is released, at the end of each turn of the loop.
+        let output = try AVAudioFile(forWriting: url, settings: settings, commonFormat: format.commonFormat, interleaved: format.isInterleaved)
+        for i in stride(from: 0, to: times.count - 1, by: 2) {
+          let end = min(input.length, AVAudioFramePosition(times[i + 1] / 1000 * format.sampleRate))
+          input.framePosition = min(input.length, AVAudioFramePosition(times[i] / 1000 * format.sampleRate))
+          while input.framePosition < end {
+            try input.read(into: buffer, frameCount: AVAudioFrameCount(min(32768, end - input.framePosition)))
+            if buffer.frameLength == 0 { break }
+            try output.write(from: buffer)
+          }
+        }
+        results.append(url.absoluteString)
+      }
+      return results
+    }
+  }
+
+  private func open(_ url: URL) throws -> AVAudioFile {
+    guard let file = try? AVAudioFile(forReading: url), file.length > 0 else { throw UnreadableAudio() }
+    return file
+  }
+}
