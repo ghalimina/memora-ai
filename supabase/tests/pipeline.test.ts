@@ -5,7 +5,7 @@ import type { PGlite } from "@electric-sql/pglite";
 import { makeDb, as, addUser, adminRpc } from "./db.ts";
 import { AllProvidersFailed, EMBEDDING_DIM } from "../functions/_shared/ai.ts";
 import { transcribe, analyze, embed, ask, type Deps } from "../functions/_shared/pipeline.ts";
-import { isInvention, calendar, intents, isFollowUp, estimateSegments, notesLanguage } from "../functions/_shared/evidence.ts";
+import { isInvention, calendar, intents, isFollowUp, estimateSegments, notesLanguage, closeEnough } from "../functions/_shared/evidence.ts";
 
 let db: PGlite, u: Awaited<ReturnType<typeof addUser>>, files: Map<string, Uint8Array>, chat: (m: any[]) => unknown, said: any[], plainText: string, calls: any, broken: boolean, d: Deps;
 const ok = (value: any) => ({ value, provider: "cloudflare" as const, attempts: [] });
@@ -239,4 +239,11 @@ test("small helpers", () => {
   assert.match(calendar("2026-12-29T23:30:00Z", "Africa/Cairo"), /^2026-12-30 Wednesday الأربعاء \(day/);
   assert.deepEqual(intents("إيه المهام المطلوبة؟").tasks, true);
   assert.deepEqual(intents("budget"), { tasks: false, decisions: false, latest: false });
+});
+
+test("a question in one language finds what was said in the other, but not an unrelated topic", () => {
+  assert.ok(closeEnough("How did the Lotus budget change?", "الميزانية هتبقى خمسة وستين ألف جنيه", 0.42));
+  assert.ok(closeEnough("الموقع هينزل امتى؟", "The first version goes live in January.", 0.42));
+  assert.ok(!closeEnough("How did the Lotus budget change?", "The delivery fee is wrong.", 0.42));
+  assert.ok(!closeEnough("Who won the match?", "الميزانية هتبقى خمسة وستين ألف جنيه", 0.3));
 });

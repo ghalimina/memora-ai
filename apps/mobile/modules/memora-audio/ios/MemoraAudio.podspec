@@ -10,5 +10,7 @@ Pod::Spec.new do |s|
   s.source         = { git: '' }
   s.static_framework = true
   s.dependency 'ExpoModulesCore'
+  s.dependency 'onnxruntime-objc', '1.20.0'
+  s.resource_bundles = { 'MemoraVoice' => ['model/voice.onnx'] }
   s.source_files   = '**/*.{h,m,mm,swift}'
 end

@@ -2,7 +2,7 @@
 // limits every call to the workspaces the user granted.
 import { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
-import { localTime } from "./evidence.ts";
+import { closeEnough, localTime } from "./evidence.ts";
 
 type Rpc = { rpc(name: string, args?: Record<string, unknown>): PromiseLike<{ data: any; error: { message: string } | null }> };
 export type McpDeps = {
@@ -68,7 +68,7 @@ export function buildServer(d: McpDeps): McpServer {
     annotations: READ_ONLY,
   }, tool("search", async (names, id, a) => {
     const rows = await rpc("search_memories", { p_query: a.query, p_embedding: await vector(a.query), p_workspace: id, p_from: a.date_from ?? null, p_to: a.date_to ?? null, p_limit: a.limit ?? 10 });
-    const good = rows.filter((r: any) => r.word_rank > 0 || (r.similarity ?? 0) >= 0.45);
+    const good = rows.filter((r: any) => r.word_rank > 0 || closeEnough(a.query, r.content, r.similarity));
     return { ...none(good), results: good.map((r: any) => ({ session_id: r.session_id, session_title: r.session_title, date: when(r), workspace: names.get(r.workspace_id), at: clock(r.start_ms), quote: r.content })) };
   }));
 
@@ -103,7 +103,7 @@ export function buildServer(d: McpDeps): McpServer {
     seen([s.workspace_id]);
     const pages: string[] = [""];
     for (const l of s.transcript) {
-      const line = `[${clock(l.start_ms)}] ${l.text}\n`;
+      const line = `[${clock(l.start_ms)}] ${l.speaker ? `${l.speaker}: ` : ""}${l.text}\n`;
       if (pages[pages.length - 1] && pages[pages.length - 1].length + line.length > PAGE_CHARS) pages.push("");
       pages[pages.length - 1] += line;
     }

@@ -23,6 +23,10 @@ class MemoraAudioModule : Module() {
       mapOf("durationMs" to meter.durationMs, "levels" to meter.finish())
     }
 
+    AsyncFunction("voices") { uri: Uri, times: List<List<Double>> ->
+      readable { describeVoices(context, uri, times) }.map { v -> v?.map { it.toDouble() } }
+    }
+
     AsyncFunction("cut") { uri: Uri, outputDir: Uri, chunks: List<List<Double>> ->
       val dir = File(outputDir.path ?: throw UnreadableAudio())
       dir.mkdirs()

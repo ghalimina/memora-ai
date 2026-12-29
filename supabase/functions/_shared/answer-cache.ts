@@ -3,7 +3,7 @@
 // The database clears a workspace's answers whenever its content changes (see the answer_cache migration).
 
 /** Raise this whenever the prompt, the model or the search changes. */
-export const ANSWER_VERSION = 2;
+export const ANSWER_VERSION = 3;
 
 export function normalizeQuestion(q: string): string {
   return q.normalize("NFKC").toLowerCase()

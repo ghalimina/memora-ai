@@ -5,6 +5,7 @@ import * as DocumentPicker from "expo-document-picker";
 import { randomUUID } from "expo-crypto";
 import { clock, facts, formatDate, formatTime, localDate, useT, type Key } from "@/lib/i18n";
 import { addUpload, forget, retry, useJobs, type Job } from "@/lib/jobs";
+import { PeopleChoice, type People } from "@/lib/people";
 import { useRecorder } from "@/lib/recorder";
 import { useApp, useLoad } from "@/lib/session";
 import { errorCode, supabase } from "@/lib/supabase";
@@ -15,7 +16,7 @@ type Row = { id: string; title: string; started_at: string; duration_ms: number;
 type Hit = { session_id: string; session_title: string; started_at: string; start_ms: number; content: string; segment_ids: string[] };
 type Suggestion = { id: string; kind: "overdue_task" | "decision_without_follow_up"; tasks: { title: string; session_id: string | null; segment_ids: string[] } | null; decisions: { text: string; session_id: string; segment_ids: string[] } | null };
 
-const STEPS: Record<Job["step"], Key> = { prepare: "prepare", upload: "uploading", transcribe: "transcribe", analyze: "analyze", embed: "embed" };
+const STEPS: Record<Job["step"], Key> = { prepare: "prepare", upload: "uploading", transcribe: "transcribe", speakers: "tellingApart", analyze: "analyze", embed: "embed" };
 export const openSource = (session: string, segment?: string) => router.push({ pathname: "/session/[id]", params: { id: session, ...(segment && { segment }) } });
 
 function JobCard({ job }: { job: Job }) {
@@ -42,7 +43,7 @@ export default function Memories() {
   const { t, lang, tError } = useT(), { user, workspace } = useApp(), recorder = useRecorder();
   const jobs = useJobs().filter((j) => j.userId === user?.id && j.workspaceId === workspace?.id && j.state !== "recording");
   const [query, setQuery] = useState(""), [hits, setHits] = useState<Hit[] | null>(null), [error, setError] = useState<string | null>(null);
-  const [picked, setPicked] = useState<{ uri: string; name: string } | null>(null), [agreed, setAgreed] = useState(false), [busy, setBusy] = useState(false);
+  const [picked, setPicked] = useState<{ uri: string; name: string } | null>(null), [agreed, setAgreed] = useState(false), [people, setPeople] = useState<People>("auto"), [busy, setBusy] = useState(false);
   const sessions = useLoad<Row[]>(() => supabase.from("sessions").select("id, title, started_at, duration_ms, status, summaries(overview)").eq("workspace_id", workspace!.id).order("started_at", { ascending: false }).limit(100) as any, [workspace?.id]);
   const attention = useLoad<Suggestion[]>(async () => {
     await supabase.rpc("refresh_suggestions", { p_today: localDate() });
@@ -66,12 +67,12 @@ export default function Memories() {
     setError(null);
     const r = await DocumentPicker.getDocumentAsync({ type: "audio/*", copyToCacheDirectory: true });
     if (r.canceled) return;
-    setAgreed(false); setPicked(r.assets[0]);
+    setAgreed(false); setPeople("auto"); setPicked(r.assets[0]);
   }
   /** Only after the user confirms that the people in it agreed, because that confirmation is saved with the session. */
   async function addPicked() {
     setBusy(true);
-    try { await addUpload(picked!.uri, picked!.name, { id: randomUUID(), userId: user!.id, workspaceId: workspace!.id, keepAudio: false, language: null }); }
+    try { await addUpload(picked!.uri, picked!.name, { id: randomUUID(), userId: user!.id, workspaceId: workspace!.id, keepAudio: false, language: null, people: people === "auto" ? null : Number(people) }); }
     catch { setError(tError("unreadable_audio")); }
     finally { setBusy(false); setPicked(null); }
   }
@@ -137,6 +138,7 @@ export default function Memories() {
       <Sheet open={Boolean(picked)} onClose={() => { if (!busy) setPicked(null); }} title={t("upload")}>
         <T tone="soft" content={picked?.name ?? ""} numberOfLines={2} />
         <Toggle label={t("everyoneAgreed")} value={agreed} onChange={setAgreed} />
+        <PeopleChoice value={people} onChange={setPeople} />
         <Button label={t("addFile")} busy={busy} disabled={!agreed} onPress={addPicked} />
         <Button kind="quiet" label={t("cancel")} disabled={busy} onPress={() => setPicked(null)} />
       </Sheet>

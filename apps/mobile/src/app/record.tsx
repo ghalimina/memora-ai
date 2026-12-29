@@ -4,6 +4,7 @@ import { router } from "expo-router";
 import { clock, useT } from "@/lib/i18n";
 import { useRecorder } from "@/lib/recorder";
 import { useApp } from "@/lib/session";
+import { PeopleChoice, type People } from "@/lib/people";
 import { WorkspaceSwitch } from "@/lib/workspace-switch";
 import { Button, C, Choice, Confirm, Header, Icon, Note, S, Screen, T, Toggle } from "@/lib/ui";
 
@@ -20,12 +21,12 @@ function Level() {
 
 export default function Record() {
   const { t, tError } = useT(), { user, workspace } = useApp(), r = useRecorder();
-  const [agreed, setAgreed] = useState(false), [keepAudio, setKeepAudio] = useState(false), [language, setLanguage] = useState<"auto" | "ar" | "en">("auto");
+  const [agreed, setAgreed] = useState(false), [keepAudio, setKeepAudio] = useState(false), [language, setLanguage] = useState<"auto" | "ar" | "en">("auto"), [people, setPeople] = useState<People>("auto");
   const [busy, setBusy] = useState(false), [error, setError] = useState<"mic" | "other" | null>(null), [asking, setAsking] = useState(false);
 
   async function start() {
     setBusy(true); setError(null);
-    try { if (await r.start({ userId: user!.id, workspaceId: workspace!.id, keepAudio, language: language === "auto" ? null : language }) === "no_permission") setError("mic"); }
+    try { if (await r.start({ userId: user!.id, workspaceId: workspace!.id, keepAudio, language: language === "auto" ? null : language, people: people === "auto" ? null : Number(people) }) === "no_permission") setError("mic"); }
     catch { setError("other"); } finally { setBusy(false); }
   }
 
@@ -54,6 +55,7 @@ export default function Record() {
       <Toggle label={t("everyoneAgrees")} value={agreed} onChange={setAgreed} />
       <Toggle label={t("keepAudio")} info={t("keepAudioInfo")} value={keepAudio} onChange={setKeepAudio} />
       <Choice label={t("spoken")} value={language} onChange={setLanguage} options={[{ value: "auto", label: t("auto") }, { value: "ar", label: t("arabic") }, { value: "en", label: t("english") }]} />
+      <PeopleChoice value={people} onChange={setPeople} />
       <View style={[S.row, { alignItems: "flex-start" }]}><Icon name="call-outline" size={18} /><T size="small" tone="soft" style={{ flex: 1 }}>{t("callsInfo")}</T></View>
       {error === "mic" ? <><Note text={t("micDenied")} /><Button kind="quiet" label={t("openSettings")} onPress={() => Linking.openSettings()} /></> : <Note text={error ? tError("internal") : null} />}
     </Screen>

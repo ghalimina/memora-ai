@@ -165,3 +165,19 @@ test("the user sets exactly which workspaces an assistant reads", async () => {
   await set(u, []);
   assert.deepEqual(await active(), []);
 });
+
+test("only the user can say who is speaking, and an assistant reads the names", async () => {
+  const c = await addUser(db), s = await addSession(db, c.business, c.user, "I will send the photos"), ai = { user: c.user, clientId: "reader" };
+  await as(db, c, "insert into mcp_grants (client_id, workspace_id, client_name) values ('reader', $1, 'Reader')", [c.business]);
+  const ids = (await as(db, c, "select id from segments where session_id = $1", [s.session])).map((r) => r.id);
+  const set = (who: any, n: number) => as(db, who, "select set_speakers($1, $2, $3)", [s.session, ids, ids.map(() => n)]);
+  const now = async () => (await db.query<any>("select speaker from segments where id = $1", [ids[0]])).rows[0].speaker;
+  await set(c, 2); assert.equal(await now(), 2);
+  await set(ai, 3); await set(b, 3); assert.equal(await now(), 2, "an assistant and another user change nothing");
+  await assert.rejects(set("anon", 3), /permission denied/);
+  const read = async () => (await as(db, ai, "select fetch_session($1) as s", [s.session]))[0].s.transcript[0].speaker;
+  assert.equal(await read(), "Speaker 2");
+  await as(db, c, "update sessions set speaker_names = '{\"2\": \"Salma\"}' where id = $1", [s.session]);
+  assert.equal(await read(), "Salma");
+  assert.equal((await as(db, ai, "update sessions set speaker_names = '{}' returning 1")).length, 0);
+});

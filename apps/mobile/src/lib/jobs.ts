@@ -6,15 +6,20 @@ import { Directory, File, Paths } from "expo-file-system";
 import audio from "@audio";
 import { POLICY_VERSION } from "../../../../content/legal.mjs";
 import { planAudio, type Range } from "../../../../supabase/functions/_shared/silence.ts";
+import { groupVoices } from "../../../../supabase/functions/_shared/speakers.ts";
 import { callFunction, errorCode, supabase, SUPABASE_KEY, SUPABASE_URL } from "./supabase";
 
-export type Step = "prepare" | "upload" | "transcribe" | "analyze" | "embed";
+export type Step = "prepare" | "upload" | "transcribe" | "speakers" | "analyze" | "embed";
 type Part = { ranges: Range[]; file: string; uploaded: boolean; done: boolean };
 export type Job = {
   id: string; userId: string; workspaceId: string; file: string; source: "recording" | "upload"; title: string;
   startedAt: string; timeZone: string; keepAudio: boolean; language: "ar" | "en" | null;
+  /** How many people talk, if the user said. */
+  people?: number | null;
   state: "recording" | "queued" | "working" | "waiting" | "failed"; step: Step; error?: string;
   durationMs?: number; parts?: Part[];
+  /** Telling speakers apart was tried. It is tried once, so a phone that cannot do it still gets its notes. */
+  voices?: boolean;
 };
 
 const KEY = "jobs", WINDOW_MS = 250;
@@ -45,7 +50,7 @@ export function addJob(j: Omit<Job, "timeZone" | "step" | "startedAt"> & { start
 }
 
 /** Copies a chosen file into the app, since the system may remove its own copy at any time. */
-export async function addUpload(uri: string, name: string, job: Pick<Job, "id" | "userId" | "workspaceId" | "keepAudio" | "language">) {
+export async function addUpload(uri: string, name: string, job: Pick<Job, "id" | "userId" | "workspaceId" | "keepAudio" | "language" | "people">) {
   const ext = /\.\w{2,4}$/.exec(name)?.[0].toLowerCase() ?? ".m4a";
   folder(job.id).create({ intermediates: true, idempotent: true });
   await new File(uri).copy(inFolder(job.id, `original${ext}`));
@@ -181,11 +186,36 @@ async function processJob(id: string) {
     }
   }));
 
+  if (!job().voices) await tellSpeakersApart(id);
+
   update(id, { step: "analyze" });
   await callFunction("analyze", { session_id: id });
   update(id, { step: "embed" });
   await callFunction("embed", { session_id: id });
   forget(id); // the text is saved, so the phone's copy goes too
+}
+
+const MIN_VOICE_MS = 600; // a shorter "yes" does not carry enough of a voice
+/** Compares the voices on this phone, where the recording still is, and saves only who said which sentence. */
+async function tellSpeakersApart(id: string) {
+  const j = find(id)!;
+  if (!audio?.voices) return;
+  update(id, { step: "speakers" });
+  const lines: { id: string; start_ms: number; end_ms: number }[] = [];
+  for (let from = 0; ; from += 1000) { // the server returns at most 1000 rows at a time
+    const page = check(await supabase.from("segments").select("id, start_ms, end_ms").eq("session_id", id).order("chunk_index").order("ordinal").range(from, from + 999)) ?? [];
+    lines.push(...page);
+    if (page.length < 1000) break;
+  }
+  update(id, { voices: true }); // before the work, so a phone that runs out of memory does not try for ever
+  const long = lines.filter((l) => l.end_ms - l.start_ms >= MIN_VOICE_MS);
+  const vectors = long.length ? await audio.voices(inFolder(id, j.file).uri, long.map((l) => [l.start_ms, l.end_ms])).catch(() => null) : null;
+  if (!vectors) return;
+  const voice = new Map(long.map((l, i) => [l.id, vectors[i]]));
+  const speakers = groupVoices(lines.map((l) => ({ ms: l.end_ms - l.start_ms, vector: voice.get(l.id) ?? null })), j.people ?? null);
+  const known = lines.map((l, i) => ({ id: l.id, speaker: speakers[i] })).filter((x) => x.speaker !== null);
+  const r = await supabase.rpc("set_speakers", { p_session: id, p_segments: known.map((x) => x.id), p_speakers: known.map((x) => x.speaker) });
+  if (r.error) { update(id, { voices: false }); throw r.error; } // the connection was lost, so this step is done again later
 }
 
 const TYPES: Record<string, string> = { m4a: "audio/mp4", wav: "audio/wav" };

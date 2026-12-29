@@ -125,6 +125,22 @@ test("notes, sources, search and answers in English", async () => {
   assert.deepEqual((p as any).problems, []);
 });
 
+test("speakers are shown, named and corrected", async () => {
+  // The phone finds the speakers, so this starts from what it saves.
+  const lines = check(await api.from("segments").select("id").eq("session_id", session).order("ordinal"))!;
+  check(await api.rpc("set_speakers", { p_session: session, p_segments: lines.map((l) => l.id), p_speakers: lines.map((_, i) => (i % 4) + 1) }));
+  const count = Math.min(4, lines.length), p = await signedIn("en");
+  await press(p, "Workspace: Personal"); await press(p, "Acme"); await press(p, "Launch planning"); await sees(p, `Speakers: ${count}`);
+  await press(p, "Transcript"); await sees(p, "Speaker 2"); await press(p, "Speaker 2"); await fill(p, "Name of this speaker", "Salma"); await press(p, "Save");
+  await p.waitForFunction(() => !document.body.innerText.includes("Speaker 2") && document.body.innerText.includes("Salma")); await shot(p, "speakers");
+  await press(p, "We agreed the launch is on the tenth of January."); await sees(p, "Who said this?"); await shot(p, "speaker-edit");
+  await p.evaluate(() => [...document.querySelectorAll<HTMLElement>('[role=radio][aria-label="Salma"]')].at(-1)!.click()); await press(p, "Save");
+  await p.waitForFunction(() => !document.body.innerText.includes("Who said this?"));
+  assert.equal((await stack.db.query<any>("select speaker from segments where session_id = $1 and text like 'We agreed%'", [session])).rows[0].speaker, 2);
+  await stack.db.query("update segments set speaker = null"); await stack.db.query("update sessions set speaker_names = '{}'");
+  assert.deepEqual((p as any).problems, []);
+});
+
 test("kept audio plays from the sentence that was pressed", async () => {
   const id = crypto.randomUUID(), path = `${user}/${id}/0.wav`, rate = 8000, seconds = 20, wav = Buffer.alloc(44 + rate * seconds, 128); // 20 seconds of quiet
   wav.write("RIFF", 0); wav.writeUInt32LE(36 + rate * seconds, 4); wav.write("WAVEfmt ", 8); wav.writeUInt32LE(16, 16); wav.writeUInt16LE(1, 20); wav.writeUInt16LE(1, 22);

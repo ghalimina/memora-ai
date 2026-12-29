@@ -166,6 +166,11 @@ export type Answer = { grounded: boolean; statements: { text: string; citations:
 
 /** Below this, with no shared word either, the AI is not asked at all. */
 export const MIN_SIMILARITY = 0.45;
+/** The same, when the question and the text are in different languages. They share no words, and their meanings always score lower. */
+const MIN_ACROSS_LANGUAGES = 0.38;
+const isArabic = (s: string) => (s.match(/[\u0621-\u064A]/g)?.length ?? 0) >= (s.match(/[a-z]/gi)?.length ?? 0);
+export const closeEnough = (question: string, text: string, similarity: number | null) =>
+  (similarity ?? 0) >= (isArabic(question) === isArabic(text) ? MIN_SIMILARITY : MIN_ACROSS_LANGUAGES);
 export const NOT_FOUND: Answer = { grounded: false, statements: [], suggestion: null };
 
 /** \b does not work with Arabic, so word edges are spelled out. */
@@ -182,8 +187,8 @@ const ATTACHED = /\p{L}{2,}(ته|تها|تهم|وه|وها|وهم)(?=$|[^\p{L}])
 export const isFollowUp = (q: string) =>
   (q.match(/[\p{L}\p{N}]+/gu)?.length ?? 0) <= 2 || JOINS_ON.test(q) || POINTS_BACK.test(q) || ATTACHED.test(q);
 
-export const relevant = (items: ContextItem[]) =>
-  items.filter((i) => i.segments?.length && (i.kind !== "transcript" || i.words || (i.similarity ?? 0) >= MIN_SIMILARITY));
+export const relevant = (items: ContextItem[], question: string) =>
+  items.filter((i) => i.segments?.length && (i.kind !== "transcript" || i.words || closeEnough(question, i.text, i.similarity)));
 
 /** One numbered list of sentences. Each is shown once, under the first item that needs it. */
 export function sourceList(items: ContextItem[], maxChars = 11_000): { lines: Citation[]; prompt: string } {

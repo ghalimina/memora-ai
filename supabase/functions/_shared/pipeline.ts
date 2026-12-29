@@ -153,7 +153,7 @@ export async function ask(d: Deps, user: string, a: AskInput): Promise<ev.Answer
         p_user: user, p_workspace: a.workspaceId, p_query: query, p_embedding: JSON.stringify(vector),
         p_tasks: want.tasks, p_decisions: want.decisions, p_latest: want.latest,
       });
-      const useful = ev.relevant(items);
+      const useful = ev.relevant(items, query);
       if (!useful.length) return ev.NOT_FOUND;
       const { lines, prompt } = ev.sourceList(useful);
       return ev.checkAnswer(await askJson(d, ev.answerPrompt(a.question, prompt, a.localDate, a.language, history), ev.ANSWER_SCHEMA, 1000), lines);

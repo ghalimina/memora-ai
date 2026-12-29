@@ -1,6 +1,7 @@
 import Accelerate
 import AVFoundation
 import ExpoModulesCore
+import onnxruntime_objc
 
 final class UnreadableAudio: Exception, @unchecked Sendable {
   override var code: String { "unreadable_audio" }
@@ -32,6 +33,10 @@ public class MemoraAudioModule: Module {
       return ["durationMs": Double(file.length) / format.sampleRate * 1000, "levels": levels]
     }
 
+    AsyncFunction("voices") { (uri: URL, times: [[Double]]) -> [[Double]?] in
+      try self.describeVoices(uri, times)
+    }
+
     AsyncFunction("cut") { (uri: URL, outputDir: URL, chunks: [[Double]]) -> [String] in
       let input = try self.open(uri)
       let format = input.processingFormat
@@ -61,6 +66,42 @@ public class MemoraAudioModule: Module {
         results.append(url.absoluteString)
       }
       return results
+    }
+  }
+
+  private func describeVoices(_ url: URL, _ times: [[Double]]) throws -> [[Double]?] {
+    guard let bundle = Bundle.main.url(forResource: "MemoraVoice", withExtension: "bundle").flatMap({ Bundle(url: $0) }),
+      let model = bundle.path(forResource: "voice", ofType: "onnx"),
+      let mono = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: 16_000, channels: 1, interleaved: false)
+    else { throw UnreadableAudio() }
+    let input = try self.open(url)
+    let format = input.processingFormat
+    let session = try ORTSession(env: ORTEnv(loggingLevel: .warning), modelPath: model, sessionOptions: nil)
+    let outputs = try session.outputNames()
+    return try times.map { time in
+      try autoreleasepool { () -> [Double]? in
+        let start = AVAudioFramePosition(time[0] / 1000 * format.sampleRate)
+        let seconds = min(10, (time[1] - time[0]) / 1000) // ten seconds are enough to know a voice
+        let frames = min(input.length - start, AVAudioFramePosition(seconds * format.sampleRate))
+        guard frames > 0, let part = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(frames)),
+          let voice = AVAudioPCMBuffer(pcmFormat: mono, frameCapacity: AVAudioFrameCount(seconds * 16_000) + 1024),
+          let converter = AVAudioConverter(from: format, to: mono) else { return nil }
+        input.framePosition = start
+        try input.read(into: part, frameCount: AVAudioFrameCount(frames))
+        converter.downmix = true
+        var given = false
+        converter.convert(to: voice, error: nil) { _, status in
+          status.pointee = given ? .endOfStream : .haveData
+          defer { given = true }
+          return given ? nil : part
+        }
+        guard voice.frameLength >= 4_000, let samples = voice.floatChannelData?[0] else { return nil }
+        let data = NSMutableData(bytes: samples, length: Int(voice.frameLength) * MemoryLayout<Float>.size)
+        let audio = try ORTValue(tensorData: data, elementType: .float, shape: [1, NSNumber(value: voice.frameLength)])
+        let result = try session.run(withInputs: ["audio": audio], outputNames: Set(outputs), runOptions: nil)
+        guard let numbers = try result[outputs[0]]?.tensorData() as Data? else { return nil }
+        return numbers.withUnsafeBytes { $0.bindMemory(to: Float.self).map(Double.init) }
+      }
     }
   }
 
