@@ -6,7 +6,8 @@ export type ProviderName = "cloudflare" | "groq" | "local";
 export type Segment = { start: number; end: number; text: string };
 export type Transcript = { text: string; segments: Segment[]; language?: string };
 export type Message = { role: "system" | "user" | "assistant"; content: string };
-export type ChatOptions = { maxTokens?: number; jsonSchema?: { name: string; schema: unknown } };
+/** `timeoutMs`: how long a cloud provider may take, when the usual limit is too short for a long answer. */
+export type ChatOptions = { maxTokens?: number; timeoutMs?: number; jsonSchema?: { name: string; schema: unknown } };
 export type TranscribeOptions = { filename?: string; mimeType?: string; language?: string; prompt?: string };
 export type Attempt = { provider: ProviderName; reason: string; quota: boolean };
 export type Result<T> = { value: T; provider: ProviderName; attempts: Attempt[] };
@@ -72,10 +73,16 @@ const json = (token: string, body: unknown, signal: AbortSignal): RequestInit =>
   signal,
 });
 
+/** Groq answers "English" where the others answer "en". The next part of a recording is sent with this code, so a name must not get through. */
+function languageCode(v: unknown): string | undefined {
+  const l = String(v ?? "").toLowerCase();
+  return ({ english: "en", arabic: "ar" } as Record<string, string>)[l] ?? (/^[a-z]{2,3}$/.test(l) ? l : undefined);
+}
+
 function parseTranscript(r: any): Transcript {
   if (typeof r?.text !== "string") throw new ProviderError("unexpected transcription response");
   const segments = (r.segments ?? []).map((s: any) => ({ start: s.start ?? 0, end: s.end ?? 0, text: String(s.text ?? "").trim() }));
-  return { text: r.text.trim(), segments, language: r.language ?? r.transcription_info?.language };
+  return { text: r.text.trim(), segments, language: languageCode(r.language ?? r.transcription_info?.language) };
 }
 
 function openAiChat(url: string, token: string, model: string, extra: Record<string, unknown>) {
@@ -179,14 +186,14 @@ export function createAI(env: Env, { budgetMs = 135_000, cloudTimeoutMs = 45_000
     return make(env);
   }).filter((p): p is Provider => p !== null);
 
-  async function run<T>(task: "transcribe" | "chat" | "embed", call: (p: Provider, s: AbortSignal) => Promise<T> | undefined): Promise<Result<T>> {
+  async function run<T>(task: "transcribe" | "chat" | "embed", call: (p: Provider, s: AbortSignal) => Promise<T> | undefined, timeoutMs = cloudTimeoutMs): Promise<Result<T>> {
     const attempts: Attempt[] = [];
     const deadline = Date.now() + budgetMs;
     for (const p of providers) {
       if (!p[task]) continue;
       const left = deadline - Date.now();
       if (left < 1000) break;
-      const ms = p.name === "local" ? left : Math.min(left, cloudTimeoutMs);
+      const ms = p.name === "local" ? left : Math.min(left, timeoutMs);
       try {
         return { value: (await call(p, AbortSignal.timeout(ms)))!, provider: p.name, attempts };
       } catch (e) {
@@ -201,7 +208,7 @@ export function createAI(env: Env, { budgetMs = 135_000, cloudTimeoutMs = 45_000
   return {
     providers: providers.map((p) => p.name),
     transcribe: (audio: Uint8Array, o: TranscribeOptions = {}) => run("transcribe", (p, s) => p.transcribe?.(audio, o, s)),
-    chat: (messages: Message[], o: ChatOptions = {}) => run("chat", (p, s) => p.chat?.(messages, o, s)),
+    chat: (messages: Message[], o: ChatOptions = {}) => run("chat", (p, s) => p.chat?.(messages, o, s), o.timeoutMs),
     embed: (texts: string[]) => run("embed", (p, s) => p.embed?.(texts, s)),
   };
 }

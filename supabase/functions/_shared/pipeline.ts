@@ -40,8 +40,8 @@ async function failed(d: Deps, session: string, step: string, e: unknown, chunk:
   throw e;
 }
 
-async function askJson(d: Deps, messages: Message[], jsonSchema: { name: string; schema: unknown }, maxTokens: number): Promise<any> {
-  return JSON.parse((await d.ai.chat(messages, { jsonSchema, maxTokens })).value);
+async function askJson(d: Deps, messages: Message[], jsonSchema: { name: string; schema: unknown }, maxTokens: number, timeoutMs?: number): Promise<any> {
+  return JSON.parse((await d.ai.chat(messages, { jsonSchema, maxTokens, timeoutMs })).value);
 }
 
 function readRanges(v: unknown): Range[] {
@@ -92,22 +92,26 @@ export async function transcribe(d: Deps, user: string, session: string, chunk: 
   return { state: "done" as const, audio_deleted: audioDeleted };
 }
 
+/** The parts of a conversation are read at the same time, because the server stops a function after 150 seconds. */
+const PARTS_AT_ONCE = 20;
+
 export async function analyze(d: Deps, user: string, session: string) {
   const s = await rpc(d, "load_session", { p_user: user, p_session: session, p_status: "analyzing" });
   try {
     const lines: ev.Line[] = s.segments;
     let result: ev.Analysis = { title: s.title, overview: "", key_points: [], decisions: [], follow_ups: [], tasks: [] };
     if (lines.length) {
-      const cal = ev.calendar(s.started_at, s.time_zone);
+      const cal = ev.calendar(s.started_at, s.time_zone), language = ev.notesLanguage(lines);
       const windows = ev.splitWindows(lines), parts: ev.Analysis[] = [];
-      for (let i = 0; i < windows.length; i += 3) {
-        parts.push(...await Promise.all(windows.slice(i, i + 3).map(async (w) =>
-          ev.checkAnalysis(await askJson(d, ev.analysisPrompt(w, cal), ev.ANALYSIS_SCHEMA, 2000), w, s.started_at))));
+      for (let i = 0; i < windows.length; i += PARTS_AT_ONCE) {
+        parts.push(...await Promise.all(windows.slice(i, i + PARTS_AT_ONCE).map(async (w) =>
+          ev.checkAnalysis(await askJson(d, ev.analysisPrompt(w, cal, language), ev.ANALYSIS_SCHEMA, 3000, 75_000), w, s.started_at))));
       }
-      const head = parts.length === 1 ? parts[0] : await askJson(d, ev.mergePrompt(parts), ev.MERGE_SCHEMA, 600);
+      const head = parts.length === 1 ? parts[0] : await askJson(d, ev.mergePrompt(parts, language), ev.MERGE_SCHEMA, 600);
+      const share = Math.max(1, Math.floor(20 / parts.length)); // key points come from the whole conversation, not only its start
       const all = <K extends "key_points" | "decisions" | "follow_ups" | "tasks">(k: K) => ev.dedupe(parts.flatMap((p) => p[k] as ev.Item[])) as ev.Analysis[K];
       result = { title: String(head.title ?? "").slice(0, 120), overview: String(head.overview ?? "").slice(0, 2000),
-        key_points: all("key_points").slice(0, 15), decisions: all("decisions"), follow_ups: all("follow_ups"), tasks: all("tasks") };
+        key_points: ev.dedupe(parts.flatMap((p) => p.key_points.slice(0, share))), decisions: all("decisions"), follow_ups: all("follow_ups"), tasks: all("tasks") };
     }
     await rpc(d, "save_analysis", { p_session: session, p_result: result });
     return { decisions: result.decisions.length, tasks: result.tasks.length };

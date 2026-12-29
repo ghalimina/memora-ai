@@ -70,6 +70,10 @@ test("transcription reads Cloudflare's wrapper and falls back with a file upload
   const b = await createAI(env).transcribe(new Uint8Array([1, 2, 3]), { language: "ar" });
   assert.equal(b.provider, "groq");
   assert.match(seen[1].body, /name="language"\r\n\r\nar/);
+  for (const [said, code] of [["English", "en"], ["arabic", "ar"], ["en", "en"], ["Some Language", undefined], [undefined, undefined]]) {
+    on(() => ({ body: { ...seg, language: said } }));
+    assert.equal((await createAI(env).transcribe(new Uint8Array([1]))).value.language, code, String(said));
+  }
 });
 
 test("broken JSON and cut-off answers are not accepted", async () => {

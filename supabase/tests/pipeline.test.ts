@@ -5,7 +5,7 @@ import type { PGlite } from "@electric-sql/pglite";
 import { makeDb, as, addUser, adminRpc } from "./db.ts";
 import { AllProvidersFailed, EMBEDDING_DIM } from "../functions/_shared/ai.ts";
 import { transcribe, analyze, embed, ask, type Deps } from "../functions/_shared/pipeline.ts";
-import { isInvention, calendar, intents, isFollowUp, estimateSegments } from "../functions/_shared/evidence.ts";
+import { isInvention, calendar, intents, isFollowUp, estimateSegments, notesLanguage } from "../functions/_shared/evidence.ts";
 
 let db: PGlite, u: Awaited<ReturnType<typeof addUser>>, files: Map<string, Uint8Array>, chat: (m: any[]) => unknown, said: any[], plainText: string, calls: any, broken: boolean, d: Deps;
 const ok = (value: any) => ({ value, provider: "cloudflare" as const, attempts: [] });
@@ -68,6 +68,25 @@ test("a recording becomes a transcript, notes and an index, and the audio is gon
   assert.deepEqual(tasks, [{ title: "إرسال العرض", owner_name: "أحمد", due_on: "2026-12-31" }, { title: "معاد غلط", owner_name: null, due_on: null }]);
   await embed(d, u.user, id);
   assert.equal((await status(id)).status, "ready");
+});
+
+test("a long conversation gets notes from its start to its end", async () => {
+  said = Array.from({ length: 600 }, (_, i) => ({ start: i, end: i + 1, text: `sentence ${i} ${"word ".repeat(18)}` }));
+  const id = await record(u.business, [[{ start: 0, end: 600_000 }]]);
+  await transcribe(d, u.user, id, 0);
+  let parts = 0;
+  chat = (m) => {
+    const first = /\[1\] (sentence \d+)/.exec(m.at(-1).content)?.[1];
+    if (!first) return { title: "All", overview: "Whole" };
+    parts++;
+    return { title: "Part", overview: "Part", key_points: Array.from({ length: 6 }, (_, i) => ({ text: `${first} point ${i}`, sources: [1] })), decisions: [], follow_ups: [], tasks: [] };
+  };
+  await analyze(d, u.user, id);
+  const { overview, key_points } = (await as(db, u, "select overview, key_points from summaries where session_id = $1", [id]))[0];
+  assert.ok(parts > 5);
+  assert.equal(overview, "Whole");
+  assert.equal(new Set(key_points.map((k: any) => k.text.split(" point")[0])).size, parts, "every part has a key point");
+  assert.ok(key_points.length <= 20);
 });
 
 test("no consent, no processing", async () => {
@@ -209,6 +228,8 @@ test("suggestions come from late tasks only while they are late", async () => {
 });
 
 test("small helpers", () => {
+  assert.match(notesLanguage([{ text: "الميزانية خمسين ألف والـ deadline يوم الخميس" }]), /^Arabic/);
+  assert.match(notesLanguage([{ text: "We agreed on the budget with أحمد today" }]), /not Arabic/);
   for (const x of ["and when?", "when?", "who will send it", "what about the design team", "وامتى؟", "طب مين المسؤول عن العقد", "مين اللي هيبعته لأحمد"]) assert.ok(isFollowUp(x), x);
   for (const x of ["who won football", "what is the project budget", "ميزانية المشروع كام", "وقت الاجتماع الجاي امتى"]) assert.ok(!isFollowUp(x), x);
   assert.deepEqual(estimateSegments("", 10), []);
