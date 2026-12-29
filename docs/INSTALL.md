@@ -36,6 +36,11 @@ The APK is in `android/app/build/outputs/apk/release/`. This build is signed wit
 
 Codemagic builds it from [codemagic.yaml](../codemagic.yaml). The README has the steps.
 
+| Workflow | What it makes |
+| --- | --- |
+| `ios-simulator` | The app for the iPhone simulator on a Mac |
+| `ios-release` | The production app for real iPhones, unsigned. It cannot be installed or sent to the App Store until it is signed with an Apple Developer account |
+
 ## Check that it works
 
 1. Sign in and record one minute. Lock the phone halfway through.
