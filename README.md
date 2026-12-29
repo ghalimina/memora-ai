@@ -24,7 +24,7 @@ npx tsc -p .
 node --test apps/web/consent.test.mjs         # consent page in a real browser
 ```
 
-The app walkthrough runs the real database rules and functions locally, with sign-in, storage and AI answers simulated. It needs [PostgREST 13](https://github.com/PostgREST/postgrest/releases) and a web build of the app:
+The app walkthrough runs the real database rules and functions locally, with sign-in, storage and AI answers simulated. It needs [PostgREST 13](https://github.com/PostgREST/postgrest/releases) and a web build of the app. On Windows, PostgREST also needs `libpq.dll` on the PATH, which comes with PostgreSQL:
 
 ```
 cd apps/mobile && npm install
