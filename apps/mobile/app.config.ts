@@ -2,7 +2,7 @@ import type { ExpoConfig } from "expo/config";
 
 const config: ExpoConfig = {
   name: "MEMORA AI",
-  slug: "memora-ai",
+  slug: "alaa", // the name of the project on expo.dev. Users never see it
   scheme: "memora",
   version: "1.0.0",
   orientation: "portrait",
@@ -40,6 +40,6 @@ const config: ExpoConfig = {
     "expo-web-browser",
   ],
   experiments: { typedRoutes: true },
-  extra: { eas: { projectId: process.env.EAS_PROJECT_ID } },
+  extra: { eas: { projectId: process.env.EAS_PROJECT_ID ?? "fd741837-4d57-4dc8-9c5c-8fa883f28380" } },
 };
 export default config;
