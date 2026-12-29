@@ -143,6 +143,35 @@ test("kept audio plays from the sentence that was pressed", async () => {
   check(await api.from("sessions").delete().eq("id", id)); stack.files.clear();
 });
 
+test("a correction made while the AI is down reaches search later, by itself", async () => {
+  const state = async () => (await stack.db.query<any>("select status from sessions where id = $1", [session])).rows[0].status;
+  const p = await signedIn("en");
+  await press(p, "Workspace: Personal"); await press(p, "Acme"); await press(p, "Launch planning"); await press(p, "Transcript");
+  stack.ai.down = true;
+  try {
+    await press(p, "Ahmed will send the price quote by Thursday."); await fill(p, "Transcript", "Ahmed will send the invoice by Thursday."); await press(p, "Save");
+    await sees(p, "invoice by Thursday");
+    for (let i = 0; i < 40 && await state() !== "failed"; i++) await new Promise((r) => setTimeout(r, 100));
+    assert.equal(await state(), "failed");
+  } finally { stack.ai.down = false; }
+  await p.reload(); // as when the app is opened again
+  for (let i = 0; i < 60 && await state() !== "ready"; i++) await new Promise((r) => setTimeout(r, 100));
+  assert.equal(await state(), "ready");
+  assert.match((await stack.db.query<any>("select content from chunks where session_id = $1", [session])).rows[0].content, /invoice/);
+});
+
+test("an imported file is not added before the user confirms that everyone agreed", async () => {
+  const p = await signedIn("en");
+  await sees(p, "No memories yet");
+  const [chooser] = await Promise.all([p.waitForFileChooser(), press(p, "Import audio")]);
+  await chooser.accept([fileURLToPath(new URL("../package.json", import.meta.url))]);
+  await sees(p, "Everyone in this recording"); await shot(p, "import");
+  const off = () => p.evaluate(() => document.querySelector('[aria-label="Add this file"]')!.getAttribute("aria-disabled"));
+  assert.equal(await off(), "true");
+  await press(p, "Everyone in this recording knew and agreed to be recorded");
+  assert.notEqual(await off(), "true");
+});
+
 test("one workspace never shows in the other", async () => {
   const p = await signedIn("en");
   await sees(p, "No memories yet"); await fill(p, "Search what was said", "launch"); await sees(p, "Nothing found");
@@ -168,8 +197,12 @@ test("deleting a session and the account leaves nothing behind", async () => {
   const p = await signedIn("en");
   await press(p, "Workspace: Personal"); await press(p, "Acme"); await press(p, "Launch planning"); await press(p, "Delete session"); await press(p, "Delete"); await sees(p, "No memories yet");
   assert.equal((await stack.db.query("select 1 from sessions")).rows.length, 0);
+  // A recording that never finished is still on this phone.
+  await p.evaluate((userId) => localStorage.setItem("jobs", JSON.stringify([{ id: "left", userId, workspaceId: "w", file: "original.m4a", source: "recording", title: "", startedAt: "2026-12-29T10:00:00Z", timeZone: "UTC", keepAudio: false, language: null, state: "failed", step: "prepare", error: "unreadable_audio" }])), user);
+  await p.reload();
   await press(p, "Settings"); await press(p, "Delete account"); await fill(p, "DELETE", "DELETE"); await shot(p, "delete-account");
   await p.evaluate(() => [...document.querySelectorAll<HTMLElement>('[aria-label="Delete account"]')].at(-1)!.click());
   await sees(p, "I have an account");
+  assert.equal(await p.evaluate(() => localStorage.getItem("jobs")), "[]", "and nothing stays on the phone");
   assert.equal((await stack.db.query("select 1 from auth.users")).rows.length, 0);
 });

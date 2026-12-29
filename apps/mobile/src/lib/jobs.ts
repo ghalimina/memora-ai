@@ -71,6 +71,38 @@ export function forget(id: string) {
   if (f.exists) f.delete();
   save(jobs.filter((j) => j.id !== id));
 }
+/** After an account is deleted, nothing of it stays on this phone, not even recordings that never finished. */
+export function forgetUser(userId: string) {
+  saveStale(stale.filter((s) => s.userId !== userId));
+  for (const { id } of jobs.filter((j) => j.userId === userId)) {
+    try { forget(id); } catch { save(jobs.filter((j) => j.id !== id)); } // one file that cannot be removed must not keep the rest
+  }
+}
+
+// Sessions whose text was corrected but whose search index is still the old one. Saved, so it is tried again until it works.
+type Stale = { id: string; userId: string };
+let stale: Stale[] = JSON.parse(localStorage.getItem("stale") ?? "[]"), indexing = Promise.resolve();
+function saveStale(next: Stale[]) { stale = next; localStorage.setItem("stale", JSON.stringify(stale)); }
+/** One at a time, so an older index never replaces a newer one. */
+export function indexAgain(id: string, userId: string): Promise<void> {
+  const others = () => stale.filter((s) => s.id !== id);
+  saveStale([...others(), { id, userId }]);
+  return indexing = indexing.then(async () => {
+    if (!stale.some((s) => s.id === id)) return; // done by an earlier turn, or the account is gone
+    try {
+      await callFunction("embed", { session_id: id });
+      saveStale(others());
+      finished.forEach((f) => f());
+    } catch (e) {
+      // Deleted, or still being processed, which makes the index anyway.
+      if (["not_found", "transcript_not_ready"].includes(await errorCode(e))) saveStale(others());
+    }
+  });
+}
+async function indexStale() {
+  const user = (await supabase.auth.getSession()).data.session?.user.id;
+  for (const s of stale.filter((x) => x.userId === user)) await indexAgain(s.id, s.userId);
+}
 export function retry(id: string) { update(id, { state: "queued", error: undefined }); void run(); }
 
 /** After a crash or a restart: closes what was being recorded, and continues everything that was waiting. */
@@ -81,6 +113,7 @@ export async function resume(recordingNow: string | null) {
     else if (j.state === "waiting") update(j.id, { state: "queued" });
   }
   void run();
+  void indexStale();
 }
 
 let running = false;

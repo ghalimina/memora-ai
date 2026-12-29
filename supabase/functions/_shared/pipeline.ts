@@ -77,7 +77,8 @@ export async function transcribe(d: Deps, user: string, session: string, chunk: 
     const ext = c.path.split(".").pop();
     const { value } = await d.ai.transcribe(audio, { filename: `audio.${ext}`, language: c.language ?? undefined });
     const part = { index: chunk, ranges };
-    const segments = value.segments.filter((s) => !ev.isInvention(s.text)).map((s) => {
+    const heard = value.segments.some((s) => s.text) ? value.segments : ev.estimateSegments(value.text, ranges.reduce((n, r) => n + r.end - r.start, 0) / 1000);
+    const segments = heard.filter((s) => !ev.isInvention(s.text)).map((s) => {
       const start_ms = Math.round(toOriginalMs(part, s.start * 1000));
       return { start_ms, end_ms: Math.max(start_ms, Math.round(toOriginalMs(part, s.end * 1000, "end"))), text: s.text };
     });
@@ -130,14 +131,17 @@ export async function embed(d: Deps, user: string, session: string) {
 export type AskInput = { workspaceId: string; question: string; localDate: string; language: "ar" | "en"; history: { role: "user" | "assistant"; content: string }[] };
 
 export async function ask(d: Deps, user: string, a: AskInput): Promise<ev.Answer & { cached: boolean }> {
-  const lastQuestion = a.history.filter((m) => m.role === "user").at(-1)?.content;
+  // Earlier messages are used only when the question needs them. Otherwise the last topic would be found again,
+  // and a repeated question would never be answered from the saved copy.
+  const history = ev.isFollowUp(a.question) ? a.history : [];
+  const lastQuestion = history.filter((m) => m.role === "user").at(-1)?.content;
   const query = lastQuestion ? `${lastQuestion}\n${a.question}` : a.question;
   const want = ev.intents(a.question);
   // Checks membership before the cache is touched.
   await rpc(d, "ask_context", { p_user: user, p_workspace: a.workspaceId, p_query: "", p_embedding: null, p_tasks: false, p_decisions: false, p_latest: false });
   let answer: ev.Answer, cached: boolean, charged = false;
   try {
-    ({ answer, cached } = await cachedAnswer(d.admin, { ...a, historyLength: a.history.length }, async () => {
+    ({ answer, cached } = await cachedAnswer(d.admin, { ...a, historyLength: history.length }, async () => {
       if (!await quota(d, user, 0, 1)) throw new AppError("quota_reached", 429);
       charged = true;
       const vector = (await d.ai.embed([query])).value[0];
@@ -148,7 +152,7 @@ export async function ask(d: Deps, user: string, a: AskInput): Promise<ev.Answer
       const useful = ev.relevant(items);
       if (!useful.length) return ev.NOT_FOUND;
       const { lines, prompt } = ev.sourceList(useful);
-      return ev.checkAnswer(await askJson(d, ev.answerPrompt(a.question, prompt, a.localDate, a.language, a.history), ev.ANSWER_SCHEMA, 1000), lines);
+      return ev.checkAnswer(await askJson(d, ev.answerPrompt(a.question, prompt, a.localDate, a.language, history), ev.ANSWER_SCHEMA, 1000), lines);
     }));
   } catch (e) {
     if (charged) await quota(d, user, 0, -1);

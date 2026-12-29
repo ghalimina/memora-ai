@@ -21,6 +21,14 @@ export function isInvention(text: string): boolean {
   return !t || WHISPER_INVENTIONS.some((r) => r.test(t));
 }
 
+/** Some answers carry the text without its timed parts. The times are then estimated from the length, so nothing said is lost. */
+export function estimateSegments(text: string, seconds: number): { start: number; end: number; text: string }[] {
+  const parts = text.split(/(?<=[.!?؟])\s+|\n+/).flatMap((s) => s.match(/.{1,200}(?:\s+|$)|\S+/g) ?? []).map((s) => s.trim()).filter(Boolean);
+  const total = parts.reduce((n, p) => n + p.length, 0);
+  let at = 0;
+  return parts.map((p) => { const start = at / total * seconds; at += p.length; return { start, end: at / total * seconds, text: p }; });
+}
+
 export function splitWindows(lines: Line[], maxChars = WINDOW_CHARS): Line[][] {
   const out: Line[][] = [];
   let cur: Line[] = [], size = 0;
@@ -159,6 +167,13 @@ const TASKS = word("(ال)?مهام|(ال)?مطلوب|عليا|عليه|عليه
 const DECISIONS = word("(ال)?قرار(ات)?|قررنا|اتفقنا|اتفقتوا|(ال)?اتفاق|decisions?|decided?|agreed?|agreement");
 const LATEST = word("(اخر|آخر) (اجتماع|جلسة|جلسه|مقابلة|تسجيل|مكالمة|مكالمه|ميتنج)|(last|latest|recent) (meeting|session|call|recording|conversation)|لخص|ملخص|summar(y|ize|ise)");
 export const intents = (q: string) => ({ tasks: TASKS.test(q), decisions: DECISIONS.test(q), latest: LATEST.test(q) });
+
+const POINTS_BACK = word("it|its|that|this|those|these|they|them|their|he|him|his|she|her|there|then|ده|دي|دول|هو|هي|هم|هما|كده|ساعتها|عليه|عليها|عليهم|منه|منها|فيه|فيها|عنه|عنها|له|ليه|لها|ليها|بيه|بيها");
+const JOINS_ON = /^\s*(and|so|but|also|what about|how about|طب|طيب|يعني|كمان|و(امتى|امتي|إمتى|مين|فين|ليه|ازاي|إزاي|كام|ايه|إيه|هل|بعدين))(?=$|[^\p{L}])/iu;
+const ATTACHED = /\p{L}{2,}(ته|تها|تهم|وه|وها|وهم)(?=$|[^\p{L}])/u; // "هيبعته": the "it" is part of the word
+/** Whether a question needs the one before it, such as "and when?". Any other question is searched on its own. */
+export const isFollowUp = (q: string) =>
+  (q.match(/[\p{L}\p{N}]+/gu)?.length ?? 0) <= 2 || JOINS_ON.test(q) || POINTS_BACK.test(q) || ATTACHED.test(q);
 
 export const relevant = (items: ContextItem[]) =>
   items.filter((i) => i.segments?.length && (i.kind !== "transcript" || i.words || (i.similarity ?? 0) >= MIN_SIMILARITY));

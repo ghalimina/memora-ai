@@ -365,10 +365,22 @@ language sql immutable parallel safe set search_path = '' as $$
       'say','said','tell','can','could','should','would','will','be','been'])) words
 $$;
 
+-- The date where the conversation happened. The zone comes from the phone, so it may be unknown here.
+create function private.local_day(p_at timestamptz, p_zone text) returns date
+language plpgsql stable set search_path = '' as $$
+begin
+  return (p_at at time zone p_zone)::date;
+exception when invalid_parameter_value then
+  return (p_at at time zone 'UTC')::date;
+end $$;
+revoke all on function private.local_day(timestamptz, text) from public;
+grant execute on function private.local_day(timestamptz, text) to authenticated, service_role;
+
+-- p_from and p_to are local dates, both included.
 -- Runs with the caller's rights, so row security filters it for the app and for assistants alike.
 create function public.search_memories(
   p_query text, p_embedding extensions.vector(1024) default null, p_workspace uuid default null,
-  p_from timestamptz default null, p_to timestamptz default null, p_limit integer default 10)
+  p_from date default null, p_to date default null, p_limit integer default 10)
 returns table (chunk_id uuid, session_id uuid, workspace_id uuid, session_title text, started_at timestamptz,
   segment_ids uuid[], start_ms integer, content text, similarity double precision, word_rank real, score double precision, time_zone text)
 language sql stable security invoker set search_path = '' as $$
@@ -379,7 +391,7 @@ language sql stable security invoker set search_path = '' as $$
       case when c.fts @@ q.words then ts_rank_cd(c.fts, q.words, 1) end as wr
     from public.chunks c join public.sessions s on s.id = c.session_id cross join q
     where (p_workspace is null or c.workspace_id = p_workspace)
-      and (p_from is null or s.started_at >= p_from) and (p_to is null or s.started_at < p_to)
+      and (p_from is null or private.local_day(s.started_at, s.time_zone) >= p_from) and (p_to is null or private.local_day(s.started_at, s.time_zone) <= p_to)
   ),
   ranked as (
     select pool.*,
@@ -393,9 +405,9 @@ language sql stable security invoker set search_path = '' as $$
 $$;
 
 revoke all on function public.search_text(text), public.search_query(text),
-  public.search_memories(text, extensions.vector, uuid, timestamptz, timestamptz, integer) from public, anon;
+  public.search_memories(text, extensions.vector, uuid, date, date, integer) from public, anon;
 grant execute on function public.search_text(text), public.search_query(text),
-  public.search_memories(text, extensions.vector, uuid, timestamptz, timestamptz, integer) to authenticated, service_role;
+  public.search_memories(text, extensions.vector, uuid, date, date, integer) to authenticated, service_role;
 
 -- ---------- Audio files ----------
 insert into storage.buckets (id, name, public, file_size_limit) values ('audio', 'audio', false, 26214400);

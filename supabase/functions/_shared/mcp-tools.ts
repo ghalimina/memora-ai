@@ -21,7 +21,6 @@ Say which session and date an answer comes from. If nothing is found, say so and
 const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).describe("YYYY-MM-DD");
 const workspace = z.string().max(100).optional().describe('Workspace name or id, or "personal" / "business". Leave out to search every shared workspace.');
 const limit = (max: number) => z.number().int().min(1).max(max).optional();
-const nextDay = (d?: string) => d ? new Date(Date.parse(`${d}T00:00:00Z`) + 86_400_000).toISOString() : null;
 /** The local time of the conversation. A task the user typed has no conversation. */
 const when = (r: { started_at: string | null; time_zone: string | null }) => r.started_at && localTime(r.started_at, r.time_zone);
 const clock = (ms: number) => new Date(ms).toISOString().slice(11, 19);
@@ -68,7 +67,7 @@ export function buildServer(d: McpDeps): McpServer {
     inputSchema: z.object({ query: z.string().min(1).max(500), workspace, date_from: day.optional(), date_to: day.optional(), limit: limit(25) }),
     annotations: READ_ONLY,
   }, tool("search", async (names, id, a) => {
-    const rows = await rpc("search_memories", { p_query: a.query, p_embedding: await vector(a.query), p_workspace: id, p_from: a.date_from ?? null, p_to: nextDay(a.date_to), p_limit: a.limit ?? 10 });
+    const rows = await rpc("search_memories", { p_query: a.query, p_embedding: await vector(a.query), p_workspace: id, p_from: a.date_from ?? null, p_to: a.date_to ?? null, p_limit: a.limit ?? 10 });
     const good = rows.filter((r: any) => r.word_rank > 0 || (r.similarity ?? 0) >= 0.45);
     return { ...none(good), results: good.map((r: any) => ({ session_id: r.session_id, session_title: r.session_title, date: when(r), workspace: names.get(r.workspace_id), at: clock(r.start_ms), quote: r.content })) };
   }));
@@ -79,7 +78,7 @@ export function buildServer(d: McpDeps): McpServer {
     inputSchema: z.object({ query: z.string().max(500).default(""), workspace, date_from: day.optional(), date_to: day.optional(), limit: limit(25) }),
     annotations: READ_ONLY,
   }, tool("summary_search", async (names, id, a) => {
-    const rows = await rpc("search_summaries", { p_query: a.query, p_embedding: await vector(a.query), p_workspace: id, p_from: a.date_from ?? null, p_to: nextDay(a.date_to), p_limit: a.limit ?? 10 });
+    const rows = await rpc("search_summaries", { p_query: a.query, p_embedding: await vector(a.query), p_workspace: id, p_from: a.date_from ?? null, p_to: a.date_to ?? null, p_limit: a.limit ?? 10 });
     return { ...none(rows), results: rows.map(({ workspace_id, started_at, time_zone, ...r }: any) => ({ ...r, date: when({ started_at, time_zone }), workspace: names.get(workspace_id) })) };
   }));
 

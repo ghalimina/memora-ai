@@ -9,7 +9,7 @@ import { useRecorder } from "@/lib/recorder";
 import { useApp, useLoad } from "@/lib/session";
 import { errorCode, supabase } from "@/lib/supabase";
 import { WorkspaceSwitch } from "@/lib/workspace-switch";
-import { Button, C, Card, Confirm, Empty, Field, Header, Icon, IconButton, Loading, Note, Quote, S, Screen, T } from "@/lib/ui";
+import { Button, C, Card, Confirm, Empty, Field, Header, Icon, IconButton, Loading, Note, Quote, S, Screen, Sheet, T, Toggle } from "@/lib/ui";
 
 type Row = { id: string; title: string; started_at: string; duration_ms: number; status: string; summaries: { overview: string } | null };
 type Hit = { session_id: string; session_title: string; started_at: string; start_ms: number; content: string; segment_ids: string[] };
@@ -42,6 +42,7 @@ export default function Memories() {
   const { t, lang, tError } = useT(), { user, workspace } = useApp(), recorder = useRecorder();
   const jobs = useJobs().filter((j) => j.userId === user?.id && j.workspaceId === workspace?.id && j.state !== "recording");
   const [query, setQuery] = useState(""), [hits, setHits] = useState<Hit[] | null>(null), [error, setError] = useState<string | null>(null);
+  const [picked, setPicked] = useState<{ uri: string; name: string } | null>(null), [agreed, setAgreed] = useState(false), [busy, setBusy] = useState(false);
   const sessions = useLoad<Row[]>(() => supabase.from("sessions").select("id, title, started_at, duration_ms, status, summaries(overview)").eq("workspace_id", workspace!.id).order("started_at", { ascending: false }).limit(100) as any, [workspace?.id]);
   const attention = useLoad<Suggestion[]>(async () => {
     await supabase.rpc("refresh_suggestions", { p_today: localDate() });
@@ -65,8 +66,14 @@ export default function Memories() {
     setError(null);
     const r = await DocumentPicker.getDocumentAsync({ type: "audio/*", copyToCacheDirectory: true });
     if (r.canceled) return;
-    try { await addUpload(r.assets[0].uri, r.assets[0].name, { id: randomUUID(), userId: user!.id, workspaceId: workspace!.id, keepAudio: false, language: null }); }
+    setAgreed(false); setPicked(r.assets[0]);
+  }
+  /** Only after the user confirms that the people in it agreed, because that confirmation is saved with the session. */
+  async function addPicked() {
+    setBusy(true);
+    try { await addUpload(picked!.uri, picked!.name, { id: randomUUID(), userId: user!.id, workspaceId: workspace!.id, keepAudio: false, language: null }); }
     catch { setError(tError("unreadable_audio")); }
+    finally { setBusy(false); setPicked(null); }
   }
   async function resolve(s: Suggestion, status: "dismissed" | "done") {
     await supabase.from("suggestions").update({ status }).eq("id", s.id);
@@ -127,6 +134,12 @@ export default function Memories() {
           ))}
         </>
       )}
+      <Sheet open={Boolean(picked)} onClose={() => { if (!busy) setPicked(null); }} title={t("upload")}>
+        <T tone="soft" content={picked?.name ?? ""} numberOfLines={2} />
+        <Toggle label={t("everyoneAgreed")} value={agreed} onChange={setAgreed} />
+        <Button label={t("addFile")} busy={busy} disabled={!agreed} onPress={addPicked} />
+        <Button kind="quiet" label={t("cancel")} disabled={busy} onPress={() => setPicked(null)} />
+      </Sheet>
     </Screen>
   );
 }

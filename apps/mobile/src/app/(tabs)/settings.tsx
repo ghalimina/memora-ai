@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Linking, View } from "react-native";
 import { router } from "expo-router";
 import { setLang, useT, type Lang } from "@/lib/i18n";
+import { forgetUser } from "@/lib/jobs";
 import { useRecorder } from "@/lib/recorder";
 import { useApp, useLoad } from "@/lib/session";
 import { callFunction, supabase, SUPPORT_EMAIL } from "@/lib/supabase";
@@ -31,7 +32,7 @@ export default function Settings() {
         <Button kind="danger" label={t("deleteAccount")} disabled={Boolean(recorder.id)} onPress={() => { setTyped(""); setAsking(true); }} />
       </View>
       <Confirm open={asking} onClose={() => setAsking(false)} title={t("deleteAccount")} info={t("deleteAccountConfirm")} action={t("deleteAccount")} disabled={typed !== "DELETE"}
-        onConfirm={async () => { await callFunction("delete-account", { confirm: "DELETE" }); await supabase.auth.signOut({ scope: "local" }); }}>
+        onConfirm={async () => { await callFunction("delete-account", { confirm: "DELETE" }); forgetUser(user!.id); await supabase.auth.signOut({ scope: "local" }); }}>
         <Field label="DELETE" value={typed} onChangeText={setTyped} autoCapitalize="characters" autoCorrect={false} keyboardType="default" />
       </Confirm>
     </Screen>

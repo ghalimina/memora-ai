@@ -5,9 +5,9 @@ import type { PGlite } from "@electric-sql/pglite";
 import { makeDb, as, addUser, adminRpc } from "./db.ts";
 import { AllProvidersFailed, EMBEDDING_DIM } from "../functions/_shared/ai.ts";
 import { transcribe, analyze, embed, ask, type Deps } from "../functions/_shared/pipeline.ts";
-import { isInvention, calendar, intents } from "../functions/_shared/evidence.ts";
+import { isInvention, calendar, intents, isFollowUp, estimateSegments } from "../functions/_shared/evidence.ts";
 
-let db: PGlite, u: Awaited<ReturnType<typeof addUser>>, files: Map<string, Uint8Array>, chat: (m: any[]) => unknown, said: any[], calls: any, broken: boolean, d: Deps;
+let db: PGlite, u: Awaited<ReturnType<typeof addUser>>, files: Map<string, Uint8Array>, chat: (m: any[]) => unknown, said: any[], plainText: string, calls: any, broken: boolean, d: Deps;
 const ok = (value: any) => ({ value, provider: "cloudflare" as const, attempts: [] });
 /** Texts sharing a topic word get the same vector. */
 const vec = (t: string) => Array.from({ length: EMBEDDING_DIM }, (_, i) => (i === (/ميزانية|budget/.test(t) ? 1 : /كورة/.test(t) ? 2 : 3) ? 1 : 0));
@@ -16,7 +16,7 @@ before(async () => { db = await makeDb(); });
 beforeEach(async () => {
   u = await addUser(db);
   await as(db, u, "insert into consents (kind, policy_version) values ('processing', '1')");
-  files = new Map(); broken = false; calls = { chat: 0, transcribe: 0 };
+  plainText = ""; files = new Map(); broken = false; calls = { chat: 0, transcribe: 0 };
   said = [{ start: 0, end: 4, text: "الميزانية خمسين ألف" }, { start: 4, end: 9, text: "أحمد هيبعت العرض يوم الخميس" }, { start: 9, end: 10, text: "ترجمة نانسي قنقر" }];
   const down = () => { throw new AllProvidersFailed("x", [{ provider: "cloudflare", reason: "HTTP 429", quota: true }]); };
   d = {
@@ -26,7 +26,7 @@ beforeEach(async () => {
     },
     ai: {
       providers: ["cloudflare"],
-      transcribe: async () => { calls.transcribe++; if (broken) down(); return ok({ text: "", segments: said, language: "ar" }); },
+      transcribe: async () => { calls.transcribe++; if (broken) down(); return ok({ text: plainText, segments: said, language: "ar" }); },
       chat: async (m: any) => { calls.chat++; if (broken) down(); return ok(JSON.stringify(chat(m))); },
       embed: async (t: string[]) => { if (broken) down(); return ok(t.map(vec)); },
     } as any,
@@ -119,6 +119,36 @@ test("a silent recording finishes without inventing anything", async () => {
   assert.equal((await status(id)).status, "ready");
 });
 
+test("text that comes without timed parts is kept, not lost with the audio", async () => {
+  said = []; plainText = "The budget is fifty thousand. Ahmed sends the offer on Thursday.";
+  const id = await record();
+  await transcribe(d, u.user, id, 0);
+  const seg = await as(db, u, "select text, start_ms, end_ms from segments where session_id = $1 order by ordinal", [id]);
+  assert.deepEqual(seg.map((s) => s.text), ["The budget is fifty thousand.", "Ahmed sends the offer on Thursday."]);
+  assert.equal(seg[0].start_ms, 0);
+  assert.equal(seg[1].end_ms, 75_000, "the times cover the whole part");
+});
+
+test("a new topic is not answered from the last one, but a follow-up still knows it", async () => {
+  await process(await record());
+  let seen: any[] = [];
+  chat = (m) => { seen = m; return { found: true, statements: [{ text: "x", sources: [1] }], suggestion: null }; };
+  const history = [{ role: "user", content: "الميزانية كام؟" }, { role: "assistant", content: "خمسين ألف" }], before = calls.chat;
+  assert.equal((await q("مين كسب ماتش كورة امبارح", { history })).grounded, false);
+  assert.equal(calls.chat, before, "the AI is not called");
+  assert.equal((await q("وامتى؟", { history })).grounded, true);
+  assert.equal(seen.length, 4, "the AI gets the earlier messages");
+});
+
+test("a repeated question is free even in the middle of a chat", async () => {
+  await process(await record());
+  chat = () => ({ found: true, statements: [{ text: "x", sources: [1] }], suggestion: null });
+  const history = [{ role: "user", content: "سؤال" }, { role: "assistant", content: "رد" }];
+  assert.equal((await q("هي الميزانية كام", { history })).cached, false);
+  assert.equal((await q("ميزانية المشروع كام", { history })).cached, false);
+  assert.equal((await q("ميزانية المشروع كام", { history })).cached, true);
+});
+
 test("answers carry the original sentence, and repeats are free", async () => {
   await process(await record());
   chat = (m) => { const n = Number(/\[(\d+)\] الميزانية/.exec(m.at(-1).content)![1]); return { found: true, statements: [{ text: "الميزانية خمسين ألف", sources: [n] }], suggestion: null }; };
@@ -179,6 +209,10 @@ test("suggestions come from late tasks only while they are late", async () => {
 });
 
 test("small helpers", () => {
+  for (const x of ["and when?", "when?", "who will send it", "what about the design team", "وامتى؟", "طب مين المسؤول عن العقد", "مين اللي هيبعته لأحمد"]) assert.ok(isFollowUp(x), x);
+  for (const x of ["who won football", "what is the project budget", "ميزانية المشروع كام", "وقت الاجتماع الجاي امتى"]) assert.ok(!isFollowUp(x), x);
+  assert.deepEqual(estimateSegments("", 10), []);
+  assert.equal(estimateSegments("كلمة ".repeat(300), 60).map((s) => s.text).join(" "), "كلمة ".repeat(300).trim());
   assert.ok(isInvention("ترجمة نانسي قنقر.") && isInvention("اشتركوا في القناة") && isInvention("Thanks for watching!"));
   assert.ok(!isInvention("شكرا يا أحمد") && !isInvention("هنشترك في القناة دي مع العميل"));
   assert.match(calendar("2026-12-29T23:30:00Z", "Africa/Cairo"), /^2026-12-30 Wednesday الأربعاء \(day/);

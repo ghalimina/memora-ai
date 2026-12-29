@@ -115,6 +115,12 @@ test("assistants get the local date of a conversation from every tool", async ()
   await db.query("update sessions set started_at = '2026-12-28T23:30:00Z', time_zone = 'Africa/Cairo' where id = $1", [work.session]);
   const c = await connect(), rows = await Promise.all([call(c, "search", { query: "budget" }), call(c, "summary_search"), call(c, "todo_search")]);
   assert.deepEqual([...rows.map((r) => r.results[0].date), (await call(c, "fetch", { session_id: work.session })).date], Array(4).fill("2026-12-29 01:30"));
+  for (const tool of ["search", "summary_search"]) {
+    const on = async (day: string) => (await call(c, tool, { query: "budget", date_from: day, date_to: day })).results.length;
+    assert.deepEqual([await on("2026-12-28"), await on("2026-12-29"), await on("2026-12-30")], [0, 1, 0], `${tool} filters by the same local date`);
+  }
+  await db.query("update sessions set time_zone = 'Not/AZone' where id = $1", [work.session]);
+  assert.equal((await call(c, "search", { query: "budget", date_from: "2026-12-28", date_to: "2026-12-28" })).results.length, 1, "an unknown zone counts as UTC");
 });
 
 test("a long transcript comes in pages with nothing missing", async () => {

@@ -2,11 +2,11 @@ import { useEffect, useRef, useState } from "react";
 import { FlatList, Pressable, View } from "react-native";
 import { router, useLocalSearchParams } from "expo-router";
 import { clock, facts, formatDate, formatTime, useT } from "@/lib/i18n";
-import { deleteSession } from "@/lib/jobs";
+import { deleteSession, indexAgain } from "@/lib/jobs";
 import { Playback, type AudioPart, type PlayFrom } from "@/lib/playback";
 import { useRecorder } from "@/lib/recorder";
 import { useApp, useLoad } from "@/lib/session";
-import { callFunction, supabase } from "@/lib/supabase";
+import { supabase } from "@/lib/supabase";
 import { Button, C, Card, Choice, Confirm, Empty, Field, Header, Icon, IconButton, Loading, Note, Quote, S, Screen, Sheet, T } from "@/lib/ui";
 
 type Segment = { id: string; chunk_index: number; start_ms: number; text: string; edited_at: string | null };
@@ -58,7 +58,7 @@ export default function SessionScreen() {
         : await supabase.from("sessions").update({ title: text.slice(0, 200) }).eq("id", id);
       if (r.error) throw r.error;
       setEditing(null); reload();
-      if (e.segment) await callFunction("embed", { session_id: id }); // search has to learn the corrected words
+      if (e.segment) { await indexAgain(id, user!.id); reload(); } // search has to learn the corrected words
     } catch (x: any) { setError(tError(x?.code)); } finally { setBusy(false); }
   }
 

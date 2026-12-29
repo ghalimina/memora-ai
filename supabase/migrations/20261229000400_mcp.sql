@@ -5,7 +5,7 @@ language sql stable security invoker set search_path = '' as $$
 $$;
 
 create function public.search_summaries(p_query text, p_embedding extensions.vector(1024) default null, p_workspace uuid default null,
-  p_from timestamptz default null, p_to timestamptz default null, p_limit integer default 10)
+  p_from date default null, p_to date default null, p_limit integer default 10)
 returns table (session_id uuid, workspace_id uuid, title text, started_at timestamptz, overview text, key_points jsonb, follow_ups jsonb, decisions jsonb, time_zone text)
 language sql stable security invoker set search_path = '' as $$
   with q as (select public.search_query(p_query) as words),
@@ -18,7 +18,7 @@ language sql stable security invoker set search_path = '' as $$
     coalesce((select jsonb_agg(d.text order by d.created_at) from public.decisions d where d.session_id = s.id), '[]'), s.time_zone
   from public.summaries u join public.sessions s on s.id = u.session_id cross join q left join similar_ones n on n.session_id = s.id
   where (p_workspace is null or s.workspace_id = p_workspace)
-    and (p_from is null or s.started_at >= p_from) and (p_to is null or s.started_at < p_to)
+    and (p_from is null or private.local_day(s.started_at, s.time_zone) >= p_from) and (p_to is null or private.local_day(s.started_at, s.time_zone) <= p_to)
     and (trim(p_query) = '' or u.fts @@ q.words or n.sim is not null
       or to_tsvector('simple', public.search_text(s.title)) @@ q.words
       or exists (select 1 from public.decisions d where d.session_id = s.id and d.fts @@ q.words))
