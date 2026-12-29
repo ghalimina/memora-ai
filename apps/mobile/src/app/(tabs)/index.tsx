@@ -80,6 +80,8 @@ export default function Memories() {
 
   const waiting = new Set(jobs.map((j) => j.id));
   const rows = (sessions.data ?? []).filter((s) => !waiting.has(s.id));
+  // Shown together, so suggestions that arrive late do not push the list under the user's finger.
+  const settled = Boolean(attention.data || attention.error);
   const day = (iso: string) => { const d = localDate(new Date(iso)); return d === localDate() ? t("today") : d === localDate(new Date(Date.now() - 864e5)) ? t("yesterday") : formatDate(iso, lang); };
 
   return (
@@ -96,8 +98,8 @@ export default function Memories() {
       )) : <Empty icon="search-outline" title={t("noResults")} />) : (
         <>
           {jobs.map((j) => <JobCard key={j.id} job={j} />)}
-          {attention.data?.length ? <T size="heading" accessibilityRole="header">{t("attention")}</T> : null}
-          {attention.data?.map((s) => {
+          {sessions.data && attention.data?.length ? <T size="heading" accessibilityRole="header">{t("attention")}</T> : null}
+          {sessions.data && attention.data?.map((s) => {
             const from = s.tasks ?? s.decisions;
             return (
               <Card key={s.id}>
@@ -111,9 +113,9 @@ export default function Memories() {
               </Card>
             );
           })}
-          {!sessions.data && !sessions.error ? <Loading /> : null}
-          {sessions.data && !rows.length && !jobs.length ? <Empty icon="mic-outline" title={t("noMemories")} info={t("noMemoriesInfo")} /> : null}
-          {rows.map((s, i) => (
+          {!sessions.error && !(sessions.data && settled) ? <Loading /> : null}
+          {sessions.data && settled && !rows.length && !jobs.length ? <Empty icon="mic-outline" title={t("noMemories")} info={t("noMemoriesInfo")} /> : null}
+          {settled && rows.map((s, i) => (
             <View key={s.id} style={{ gap: 10 }}>
               {i === 0 || day(rows[i - 1].started_at) !== day(s.started_at) ? <T size="small" tone="soft" bold accessibilityRole="header">{day(s.started_at)}</T> : null}
               <Card label={s.title || t("untitled")} onPress={() => openSource(s.id)}>

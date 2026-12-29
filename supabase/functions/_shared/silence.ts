@@ -84,6 +84,16 @@ export function planAudio(input: Level[], durationMs: number, maxChunkMs = 5 * 6
   return { chunks, keptMs, removedMs: durationMs - keptMs };
 }
 
+/** The opposite of toOriginalMs: where a moment of the recording is inside a cut chunk. A removed silence gives the next kept sound. */
+export function toChunkMs(ranges: Range[], ms: number): number {
+  let before = 0;
+  for (const r of ranges) {
+    if (ms < r.end) return before + Math.max(0, ms - r.start);
+    before += r.end - r.start;
+  }
+  return before;
+}
+
 /** Converts a time inside a cut chunk back to the original recording, so a source opens at the right place. */
 export function toOriginalMs(chunk: Chunk, ms: number, edge: "start" | "end" = "start"): number {
   let left = Math.max(0, ms);

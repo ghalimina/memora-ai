@@ -125,6 +125,24 @@ test("notes, sources, search and answers in English", async () => {
   assert.deepEqual((p as any).problems, []);
 });
 
+test("kept audio plays from the sentence that was pressed", async () => {
+  const id = crypto.randomUUID(), path = `${user}/${id}/0.wav`, rate = 8000, seconds = 20, wav = Buffer.alloc(44 + rate * seconds, 128); // 20 seconds of quiet
+  wav.write("RIFF", 0); wav.writeUInt32LE(36 + rate * seconds, 4); wav.write("WAVEfmt ", 8); wav.writeUInt32LE(16, 16); wav.writeUInt16LE(1, 20); wav.writeUInt16LE(1, 22);
+  wav.writeUInt32LE(rate, 24); wav.writeUInt32LE(rate, 28); wav.writeUInt16LE(1, 32); wav.writeUInt16LE(8, 34); wav.write("data", 36); wav.writeUInt32LE(rate * seconds, 40);
+  check(await api.from("sessions").insert({ id, workspace_id: business, title: "Kept audio", source: "recording", started_at: new Date(Date.now() - 86_400_000).toISOString(), time_zone: "Africa/Cairo", duration_ms: 80_000, chunk_count: 1, keep_audio: true }));
+  // One minute of silence was removed after the first 4 seconds.
+  check(await api.from("session_chunks").insert({ session_id: id, workspace_id: business, chunk_index: 0, path, ranges: [{ start: 0, end: 4000 }, { start: 64_000, end: 80_000 }] }));
+  check(await api.storage.from("audio").upload(path, wav, { contentType: "audio/wav" }));
+  for (const fn of ["transcribe", "analyze", "embed"]) check(await api.functions.invoke(fn, { body: { session_id: id, chunk_index: 0 } }));
+  assert.equal(stack.files.size, 1, "kept");
+  const p = await signedIn("en");
+  await press(p, "Workspace: Personal"); await press(p, "Acme"); await press(p, "Kept audio"); await sees(p, "Audio kept"); await press(p, "Transcript");
+  await press(p, "Play 1:05"); await sees(p, "1:06"); await shot(p, "playing"); // said 5 seconds into the shortened file
+  await press(p, "Pause"); await press(p, "Close player");
+  assert.deepEqual((p as any).problems, []);
+  check(await api.from("sessions").delete().eq("id", id)); stack.files.clear();
+});
+
 test("one workspace never shows in the other", async () => {
   const p = await signedIn("en");
   await sees(p, "No memories yet"); await fill(p, "Search what was said", "launch"); await sees(p, "Nothing found");

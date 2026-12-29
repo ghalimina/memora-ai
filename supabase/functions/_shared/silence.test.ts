@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { planAudio, toOriginalMs, type Level } from "./silence.ts";
+import { planAudio, toChunkMs, toOriginalMs, type Level } from "./silence.ts";
 
 const MIN = 60_000;
 /** parts: [seconds, dB] with a little variation, one reading every 250 ms */
@@ -58,4 +58,7 @@ test("times map back to the original recording", () => {
   assert.equal(toOriginalMs(c, 4000, "start"), 65_000);
   assert.equal(toOriginalMs(c, 6000), 67_000);
   assert.equal(toOriginalMs(c, 99_000), 70_000);
+  for (const ms of [0, 2500, 4000, 6000]) assert.equal(toChunkMs(c.ranges, toOriginalMs(c, ms)), ms, "and forward again, to play it");
+  assert.equal(toChunkMs(c.ranges, 30_000), 4000, "a removed silence plays from the next sound");
+  assert.equal(toChunkMs(c.ranges, 99_000), 9000);
 });

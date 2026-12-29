@@ -15,6 +15,7 @@ function jwt(claims: object) {
   const now = Math.floor(Date.now() / 1000), head = `${b64({ alg: "HS256", typ: "JWT", kid: "local" })}.${b64({ iat: now, exp: now + 3600, ...claims })}`;
   return `${head}.${createHmac("sha256", SECRET).update(head).digest("base64url")}`;
 }
+const sign = (path: string) => createHmac("sha256", SECRET).update(path).digest("hex");
 type User = { id: string; email: string; password: string };
 export type Stack = { url: string; db: PGlite; files: Map<string, Buffer>; ai: { transcript: { start: number; end: number; text: string }[]; chat(prompt: string, schema: string): unknown; down: boolean };
   addUser(email: string, password: string): Promise<User>; token(user: string, clientId?: string): string; stop(): Promise<void> };
@@ -91,6 +92,14 @@ export async function startStack(port = 0): Promise<Stack> {
         return send(200, [...names].map((name) => ({ name, id: name })));
       }
       if (req.method === "DELETE") { const gone = json().prefixes.filter((p: string) => mine(p) && files.delete(p)); return send(200, gone.map((name: string) => ({ name }))); }
+      const signed = /^\/storage\/v1\/object\/sign\/audio\/(.+)$/.exec(path)?.[1];
+      if (signed && req.method === "GET") { // the address itself carries the permission
+        const p = decodeURIComponent(signed);
+        if (url.searchParams.get("token") !== sign(p) || !files.has(p)) return send(400, { error: "InvalidJWT" });
+        const all = files.get(p)!, from = Number(/bytes=(\d+)-/.exec(req.headers.range ?? "")?.[1] ?? 0);
+        return res.writeHead(206, { ...cors, "content-type": "audio/wav", "accept-ranges": "bytes", "content-range": `bytes ${from}-${all.length - 1}/${all.length}` }).end(all.subarray(from));
+      }
+      if (signed) { const p = decodeURIComponent(signed); return mine(p) && files.has(p) ? send(200, { signedURL: `/object/sign/audio/${signed}?token=${sign(p)}` }) : send(400, { error: "not_found" }); }
       const p = decodeURIComponent(path.replace("/storage/v1/object/", "").replace(/^(authenticated\/)?audio\//, ""));
       if (!mine(p)) return send(400, { error: "Unauthorized" });
       if (req.method === "POST") { if (files.has(p)) return send(400, { statusCode: "409", error: "Duplicate" }); files.set(p, body); return send(200, { Key: `audio/${p}` }); }

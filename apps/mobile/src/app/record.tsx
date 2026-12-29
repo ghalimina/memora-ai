@@ -5,7 +5,7 @@ import { clock, useT } from "@/lib/i18n";
 import { useRecorder } from "@/lib/recorder";
 import { useApp } from "@/lib/session";
 import { WorkspaceSwitch } from "@/lib/workspace-switch";
-import { Button, C, Choice, Confirm, Header, Note, S, Screen, T, Toggle } from "@/lib/ui";
+import { Button, C, Choice, Confirm, Header, Icon, Note, S, Screen, T, Toggle } from "@/lib/ui";
 
 const BARS = 36;
 const close = () => router.canGoBack() ? router.back() : router.replace("/");
@@ -54,6 +54,7 @@ export default function Record() {
       <Toggle label={t("everyoneAgrees")} value={agreed} onChange={setAgreed} />
       <Toggle label={t("keepAudio")} info={t("keepAudioInfo")} value={keepAudio} onChange={setKeepAudio} />
       <Choice label={t("spoken")} value={language} onChange={setLanguage} options={[{ value: "auto", label: t("auto") }, { value: "ar", label: t("arabic") }, { value: "en", label: t("english") }]} />
+      <View style={[S.row, { alignItems: "flex-start" }]}><Icon name="call-outline" size={18} /><T size="small" tone="soft" style={{ flex: 1 }}>{t("callsInfo")}</T></View>
       {error === "mic" ? <><Note text={t("micDenied")} /><Button kind="quiet" label={t("openSettings")} onPress={() => Linking.openSettings()} /></> : <Note text={error ? tError("internal") : null} />}
     </Screen>
   );

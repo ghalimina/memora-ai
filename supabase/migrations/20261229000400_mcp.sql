@@ -6,7 +6,7 @@ $$;
 
 create function public.search_summaries(p_query text, p_embedding extensions.vector(1024) default null, p_workspace uuid default null,
   p_from timestamptz default null, p_to timestamptz default null, p_limit integer default 10)
-returns table (session_id uuid, workspace_id uuid, title text, started_at timestamptz, overview text, key_points jsonb, follow_ups jsonb, decisions jsonb)
+returns table (session_id uuid, workspace_id uuid, title text, started_at timestamptz, overview text, key_points jsonb, follow_ups jsonb, decisions jsonb, time_zone text)
 language sql stable security invoker set search_path = '' as $$
   with q as (select public.search_query(p_query) as words),
   similar_ones as (
@@ -15,7 +15,7 @@ language sql stable security invoker set search_path = '' as $$
   )
   select s.id, s.workspace_id, s.title, s.started_at, u.overview,
     jsonb_path_query_array(u.key_points, '$[*].text'), jsonb_path_query_array(u.follow_ups, '$[*].text'),
-    coalesce((select jsonb_agg(d.text order by d.created_at) from public.decisions d where d.session_id = s.id), '[]')
+    coalesce((select jsonb_agg(d.text order by d.created_at) from public.decisions d where d.session_id = s.id), '[]'), s.time_zone
   from public.summaries u join public.sessions s on s.id = u.session_id cross join q left join similar_ones n on n.session_id = s.id
   where (p_workspace is null or s.workspace_id = p_workspace)
     and (p_from is null or s.started_at >= p_from) and (p_to is null or s.started_at < p_to)
@@ -29,10 +29,10 @@ $$;
 create function public.search_todos(p_query text default '', p_status text default 'open', p_assignee text default '', p_workspace uuid default null,
   p_due_before date default null, p_limit integer default 20)
 returns table (task_id uuid, workspace_id uuid, title text, owner_name text, due_on date, status text, session_id uuid, session_title text,
-  started_at timestamptz, quote text)
+  started_at timestamptz, quote text, time_zone text)
 language sql stable security invoker set search_path = '' as $$
   select t.id, t.workspace_id, t.title, t.owner_name, t.due_on, t.status, t.session_id, s.title, s.started_at,
-    (select string_agg(g.text, ' ' order by g.start_ms) from public.segments g where g.id = any (t.segment_ids))
+    (select string_agg(g.text, ' ' order by g.start_ms) from public.segments g where g.id = any (t.segment_ids)), s.time_zone
   from public.tasks t left join public.sessions s on s.id = t.session_id
   where (p_status = 'all' or t.status = p_status) and (p_workspace is null or t.workspace_id = p_workspace)
     and (trim(p_query) = '' or t.fts @@ public.search_query(p_query))
@@ -43,7 +43,7 @@ $$;
 
 create function public.fetch_session(p_session uuid) returns jsonb
 language sql stable security invoker set search_path = '' as $$
-  select jsonb_build_object('session_id', s.id, 'workspace_id', s.workspace_id, 'title', s.title, 'started_at', s.started_at,
+  select jsonb_build_object('session_id', s.id, 'workspace_id', s.workspace_id, 'title', s.title, 'started_at', s.started_at, 'time_zone', s.time_zone,
     'duration_ms', s.duration_ms, 'status', s.status, 'audio_deleted_at', s.audio_deleted_at,
     'summary', (select jsonb_build_object('overview', u.overview, 'key_points', jsonb_path_query_array(u.key_points, '$[*].text'),
       'follow_ups', jsonb_path_query_array(u.follow_ups, '$[*].text')) from public.summaries u where u.session_id = s.id),

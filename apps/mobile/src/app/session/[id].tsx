@@ -3,15 +3,17 @@ import { FlatList, Pressable, View } from "react-native";
 import { router, useLocalSearchParams } from "expo-router";
 import { clock, facts, formatDate, formatTime, useT } from "@/lib/i18n";
 import { deleteSession } from "@/lib/jobs";
+import { Playback, type AudioPart, type PlayFrom } from "@/lib/playback";
+import { useRecorder } from "@/lib/recorder";
 import { useApp, useLoad } from "@/lib/session";
 import { callFunction, supabase } from "@/lib/supabase";
 import { Button, C, Card, Choice, Confirm, Empty, Field, Header, Icon, IconButton, Loading, Note, Quote, S, Screen, Sheet, T } from "@/lib/ui";
 
-type Segment = { id: string; start_ms: number; text: string; edited_at: string | null };
+type Segment = { id: string; chunk_index: number; start_ms: number; text: string; edited_at: string | null };
 type Item = { id?: string; text: string; segment_ids: string[] };
 type Full = {
   id: string; title: string; started_at: string; duration_ms: number; status: string; audio_deleted_at: string | null; keep_audio: boolean;
-  segments: Segment[]; summaries: { overview: string; key_points: Item[]; follow_ups: Item[] } | null; decisions: Item[];
+  segments: Segment[]; session_chunks: AudioPart[]; summaries: { overview: string; key_points: Item[]; follow_ups: Item[] } | null; decisions: Item[];
   tasks: { id: string; title: string; owner_name: string | null; due_on: string | null; status: string; segment_ids: string[] }[];
 };
 
@@ -20,13 +22,14 @@ export default function SessionScreen() {
   const { t, lang, tError } = useT(), { user } = useApp();
   const [view, setView] = useState<"notes" | "transcript">(segment ? "transcript" : "notes"), [focus, setFocus] = useState(segment);
   const [editing, setEditing] = useState<{ segment?: Segment; text: string } | null>(null), [asking, setAsking] = useState(false), [error, setError] = useState<string | null>(null), [busy, setBusy] = useState(false);
+  const [playing, setPlaying] = useState<PlayFrom | null>(null), recording = Boolean(useRecorder().id);
   const list = useRef<FlatList<Segment>>(null);
   const { data: s, error: loadError, reload } = useLoad<Full>(async () => {
-    const r = await supabase.from("sessions").select("id, title, started_at, duration_ms, status, audio_deleted_at, keep_audio, summaries(overview, key_points, follow_ups), decisions(id, text, segment_ids), tasks(id, title, owner_name, due_on, status, segment_ids)").eq("id", id).single();
+    const r = await supabase.from("sessions").select("id, title, started_at, duration_ms, status, audio_deleted_at, keep_audio, session_chunks(chunk_index, path, ranges), summaries(overview, key_points, follow_ups), decisions(id, text, segment_ids), tasks(id, title, owner_name, due_on, status, segment_ids)").eq("id", id).single();
     if (r.error) return r as any;
     const segments: Segment[] = [];
     for (let from = 0; ; from += 1000) { // the server returns at most 1000 rows at a time
-      const p = await supabase.from("segments").select("id, start_ms, text, edited_at").eq("session_id", id).order("chunk_index").order("ordinal").range(from, from + 999);
+      const p = await supabase.from("segments").select("id, chunk_index, start_ms, text, edited_at").eq("session_id", id).order("chunk_index").order("ordinal").range(from, from + 999);
       if (p.error) return p as any;
       segments.push(...p.data);
       if (p.data.length < 1000) break;
@@ -60,6 +63,8 @@ export default function SessionScreen() {
   }
 
   if (!s) return <Screen><Header title="" onBack={back} />{loadError ? <Note text={tError(loadError)} /> : <Loading />}</Screen>;
+  // Only the person who recorded has the audio, and playing would spoil a recording that is running.
+  const audio = s.keep_audio && !s.audio_deleted_at && !recording ? s.session_chunks.filter((p) => p.path.startsWith(`${user?.id}/`)).sort((a, b) => a.chunk_index - b.chunk_index) : [];
   const top = (
     <View style={{ gap: 12, paddingBottom: 12 }}>
       <Header onBack={back}><IconButton name="create-outline" label={t("rename")} onPress={() => setEditing({ text: s.title })} /><IconButton name="trash-outline" label={t("deleteSession")} onPress={() => setAsking(true)} /></Header>
@@ -79,15 +84,19 @@ export default function SessionScreen() {
   return (
     <>
       {view === "transcript" ? (
-        <Screen scroll={false}>
+        <Screen scroll={false} edges={audio.length ? ["top", "bottom"] : ["top"]} footer={playing && audio.length ? <Playback parts={audio} from={playing} onMove={setPlaying} onClose={() => setPlaying(null)} /> : null}>
           <FlatList ref={list} data={s.segments} keyExtractor={(x) => x.id} ListHeaderComponent={top} contentContainerStyle={{ padding: 20, paddingBottom: 40 }}
             onScrollToIndexFailed={(e) => { list.current?.scrollToOffset({ offset: e.averageItemLength * e.index, animated: false }); setTimeout(() => list.current?.scrollToIndex({ index: e.index, viewPosition: 0.3, animated: false }), 120); }}
             ListEmptyComponent={<Empty icon="volume-mute-outline" title={t("nothingSaid")} />}
             renderItem={({ item }) => (
-              <Pressable accessibilityRole="button" accessibilityLabel={item.text} accessibilityHint={t("edit")} onPress={() => setEditing({ segment: item, text: item.text })}
-                style={[{ flexDirection: "row", gap: 12, paddingVertical: 10, paddingHorizontal: 10, borderRadius: 10 }, item.id === focus && { backgroundColor: C.raised, borderStartWidth: 3, borderStartColor: C.accent }]}>
-                <T size="small" tone={item.id === focus ? "accent" : "soft"} style={{ width: 52, fontVariant: ["tabular-nums"], lineHeight: 25 }}>{clock(item.start_ms)}</T><T content={item.text} style={{ flex: 1 }} />
-              </Pressable>)} />
+              <View style={[{ flexDirection: "row", gap: 12, paddingHorizontal: 10, borderRadius: 10 }, item.id === focus && { backgroundColor: C.raised, borderStartWidth: 3, borderStartColor: C.accent }]}>
+                <Pressable disabled={!audio.length} accessibilityRole={audio.length ? "button" : undefined} accessibilityLabel={audio.length ? `${t("play")} ${clock(item.start_ms)}` : undefined} hitSlop={{ left: 10 }}
+                  onPress={() => { setFocus(item.id); setPlaying({ chunk: item.chunk_index, ms: item.start_ms }); }} style={{ width: 56, paddingVertical: 10, gap: 2 }}>
+                  <T size="small" tone={audio.length || item.id === focus ? "accent" : "soft"} style={{ fontVariant: ["tabular-nums"], lineHeight: 25 }}>{clock(item.start_ms)}</T>
+                  {audio.length ? <Icon name="play-circle-outline" size={20} color={C.accent} /> : null}
+                </Pressable>
+                <Pressable accessibilityRole="button" accessibilityLabel={item.text} accessibilityHint={t("edit")} onPress={() => setEditing({ segment: item, text: item.text })} style={{ flex: 1, paddingVertical: 10 }}><T content={item.text} /></Pressable>
+              </View>)} />
         </Screen>
       ) : (
         <Screen>

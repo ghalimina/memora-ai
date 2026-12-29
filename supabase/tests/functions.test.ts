@@ -111,6 +111,12 @@ test("the four tools return the shared workspace and never the other one", async
   assert.match((await call(c, "search", { query: "zebra" })).note, /Nothing found/);
 });
 
+test("assistants get the local date of a conversation from every tool", async () => {
+  await db.query("update sessions set started_at = '2026-12-28T23:30:00Z', time_zone = 'Africa/Cairo' where id = $1", [work.session]);
+  const c = await connect(), rows = await Promise.all([call(c, "search", { query: "budget" }), call(c, "summary_search"), call(c, "todo_search")]);
+  assert.deepEqual([...rows.map((r) => r.results[0].date), (await call(c, "fetch", { session_id: work.session })).date], Array(4).fill("2026-12-29 01:30"));
+});
+
 test("a long transcript comes in pages with nothing missing", async () => {
   await db.query("insert into segments (session_id, workspace_id, chunk_index, ordinal, start_ms, end_ms, text) select $1, $2, 1, g, g * 1000, g * 1000, 'line' || g || repeat(' word', 20) from generate_series(1, 700) g", [work.session, a.business]);
   const c = await connect();

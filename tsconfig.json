@@ -1,7 +1,7 @@
 {
   "compilerOptions": {
     "target": "ES2024", "lib": ["ES2024", "DOM", "DOM.Iterable"], "module": "NodeNext", "moduleResolution": "NodeNext", "types": ["node"],
-    "strict": true, "noEmit": true, "skipLibCheck": true, "allowImportingTsExtensions": true, "erasableSyntaxOnly": true
+    "strict": true, "allowJs": true, "noEmit": true, "skipLibCheck": true, "allowImportingTsExtensions": true, "erasableSyntaxOnly": true
   },
-  "include": ["supabase/functions", "supabase/tests"]
+  "include": ["supabase/functions", "supabase/tests", "evals"]
 }

@@ -370,11 +370,11 @@ create function public.search_memories(
   p_query text, p_embedding extensions.vector(1024) default null, p_workspace uuid default null,
   p_from timestamptz default null, p_to timestamptz default null, p_limit integer default 10)
 returns table (chunk_id uuid, session_id uuid, workspace_id uuid, session_title text, started_at timestamptz,
-  segment_ids uuid[], start_ms integer, content text, similarity double precision, word_rank real, score double precision)
+  segment_ids uuid[], start_ms integer, content text, similarity double precision, word_rank real, score double precision, time_zone text)
 language sql stable security invoker set search_path = '' as $$
   with q as (select public.search_query(p_query) as words),
   pool as (
-    select c.*, s.title, s.started_at as at,
+    select c.*, s.title, s.started_at as at, s.time_zone as tz,
       1 - (c.embedding operator(extensions.<=>) p_embedding) as sim,
       case when c.fts @@ q.words then ts_rank_cd(c.fts, q.words, 1) end as wr
     from public.chunks c join public.sessions s on s.id = c.session_id cross join q
@@ -388,7 +388,7 @@ language sql stable security invoker set search_path = '' as $$
     from pool where sim is not null or wr is not null
   )
   select id, session_id, workspace_id, title, at, segment_ids, start_ms, content, sim, coalesce(wr, 0),
-    coalesce(1.0 / (60 + sim_pos), 0)::double precision + coalesce(1.0 / (60 + word_pos), 0)::double precision as rrf
+    coalesce(1.0 / (60 + sim_pos), 0)::double precision + coalesce(1.0 / (60 + word_pos), 0)::double precision as rrf, tz
   from ranked order by rrf desc, at desc limit least(greatest(p_limit, 1), 50)
 $$;
 

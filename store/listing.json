@@ -1,0 +1,16 @@
+{
+  "en": {
+    "name": "MEMORA AI",
+    "subtitle": "Remember what was said",
+    "short": "Record conversations, get notes and tasks, and ask what was really said.",
+    "keywords": "meeting,notes,transcript,voice,recorder,memory,tasks,arabic,summary,search,minutes",
+    "description": "MEMORA AI records the conversations you choose and turns them into notes you can trust.\n\nEVERY NOTE HAS PROOF\nEach decision, task and answer opens the exact sentence it came from. If something was never said, the app tells you so instead of guessing.\n\nWHAT YOU GET\n• Recording with the screen locked, and no bot in your meeting\n• Import of audio you already have\n• Summaries, decisions, tasks and follow-ups\n• Questions answered from your own conversations, with their sources\n• Search in Arabic and English\n• Reminders about late tasks and decisions nobody followed up\n\nWORK AND LIFE STAY APART\nPersonal and business workspaces are fully separate. Search and answers never mix them.\n\nYOUR DATA, YOUR CHOICE\n• Audio is deleted once its text is saved, unless you choose to keep it\n• The app asks for consent before every recording\n• Connect an AI assistant such as Claude, pick what it can read, see what it read, and stop it at any time\n• Delete your account and everything in it from inside the app\n\nGOOD TO KNOW\nPhones do not let apps record inside a call. Record only when everyone has agreed. Speech recognition can make mistakes, so check important details against the source."
+  },
+  "ar": {
+    "name": "MEMORA AI",
+    "subtitle": "افتكر كل اللي اتقال",
+    "short": "سجّل محادثاتك، وخد الملاحظات والمهام، واسأل عن اللي اتقال فعلًا.",
+    "keywords": "اجتماع,ملاحظات,تسجيل,تفريغ,صوت,ذاكرة,مهام,ملخص,بحث,محضر",
+    "description": "MEMORA AI بيسجل المحادثات اللي بتختارها، ويحولها لملاحظات تقدر تثق فيها.\n\nكل معلومة ومعاها دليلها\nكل قرار ومهمة وإجابة بيفتحوا الجملة اللي جم منها. ولو الحاجة متقالتش، التطبيق هيقولك كده ومش هيخمن.\n\nهتلاقي إيه\n• تسجيل والموبايل مقفول، ومن غير bot في الاجتماع\n• استيراد ملفات صوت عندك\n• ملخصات وقرارات ومهام ومتابعات\n• إجابات من محادثاتك إنت، ومعاها مصادرها\n• بحث بالعربي والإنجليزي\n• تنبيه للمهام المتأخرة والقرارات اللي محدش تابعها\n\nالشغل لوحده والشخصي لوحده\nمساحات الشغل والشخصي منفصلة تمامًا. البحث والإجابات مش بيخلطوا بينهم.\n\nبياناتك وقرارك\n• الصوت بيتمسح أول ما النص يتحفظ، إلا لو اخترت تحتفظ بيه\n• التطبيق بيطلب الموافقة قبل كل تسجيل\n• وصّل مساعد زي Claude، وحدد يقرا إيه، وشوف قرا إيه، ووقفه في أي وقت\n• امسح حسابك وكل اللي فيه من جوه التطبيق\n\nمهم تعرف\nالموبايل مش بيسمح للتطبيقات تسجل المكالمة من جواها. سجّل بس لما كل الموجودين يوافقوا. تحويل الكلام لنص ممكن يغلط، فراجع التفاصيل المهمة من المصدر."
+  }
+}

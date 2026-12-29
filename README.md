@@ -9,6 +9,9 @@ Records the conversations you choose, writes the notes, decisions and tasks, and
 | `supabase` | Database with its access rules, and the server functions, including the MCP server |
 | `local-ai` | Optional backup AI on our own PC |
 | `content` | Privacy policy and terms, shared by the app and the site |
+| `evals` | Demo conversations and the accuracy test |
+| `store` | Icon draft and store text in both languages |
+| `docs` | [Architecture](docs/ARCHITECTURE.md), [install](docs/INSTALL.md), [connect Claude](docs/MCP_SETUP.md), [costs](docs/COSTS.md) |
 
 ## Check it
 
@@ -27,6 +30,13 @@ The app walkthrough runs the real database rules and functions locally, with sig
 cd apps/mobile && npm install
 EXPO_PUBLIC_SUPABASE_URL=http://127.0.0.1:54999 EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY=x npx expo export -p web
 cd ../.. && POSTGREST=/path/to/postgrest node --test apps/mobile/e2e/app.test.ts
+```
+
+The accuracy test asks 30 questions about invented conversations. It needs the real server, and a demo account that already exists:
+
+```
+node --env-file=.env evals/run.ts fill        # once
+node --env-file=.env evals/run.ts ask         # writes evals/RESULTS.md
 ```
 
 ## Set it up

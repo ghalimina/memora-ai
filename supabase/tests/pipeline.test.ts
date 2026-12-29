@@ -131,6 +131,19 @@ test("answers carry the original sentence, and repeats are free", async () => {
   assert.equal((await as(db, u, "select questions from usage_daily"))[0].questions, 1);
 });
 
+test("the AI gets the date where the conversation happened, not the date in UTC", async () => {
+  const id = await record(); await process(id);
+  const heading = async (zone: string) => {
+    await db.query("update sessions set started_at = '2026-12-28T23:30:00Z', time_zone = $2 where id = $1", [id, zone]);
+    let seen = "";
+    chat = (m) => { seen = m.at(-1).content; return { found: false, statements: [], suggestion: null }; };
+    await q("الميزانية كام؟");
+    return /^## .*\((.+)\)$/m.exec(seen)![1];
+  };
+  assert.equal(await heading("Africa/Cairo"), "2026-12-29");
+  assert.equal(await heading("Not/AZone"), "2026-12-28", "an unknown zone does not break the answer");
+});
+
 test("an answer with a made-up source, or none, is refused", async () => {
   await process(await record());
   for (const statements of [[{ text: "الميزانية مليون", sources: [999] }], [{ text: "الميزانية مليون", sources: [] }], []]) {

@@ -2,6 +2,7 @@
 // limits every call to the workspaces the user granted.
 import { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
+import { localTime } from "./evidence.ts";
 
 type Rpc = { rpc(name: string, args?: Record<string, unknown>): PromiseLike<{ data: any; error: { message: string } | null }> };
 export type McpDeps = {
@@ -21,6 +22,8 @@ const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).describe("YYYY-MM-DD");
 const workspace = z.string().max(100).optional().describe('Workspace name or id, or "personal" / "business". Leave out to search every shared workspace.');
 const limit = (max: number) => z.number().int().min(1).max(max).optional();
 const nextDay = (d?: string) => d ? new Date(Date.parse(`${d}T00:00:00Z`) + 86_400_000).toISOString() : null;
+/** The local time of the conversation. A task the user typed has no conversation. */
+const when = (r: { started_at: string | null; time_zone: string | null }) => r.started_at && localTime(r.started_at, r.time_zone);
 const clock = (ms: number) => new Date(ms).toISOString().slice(11, 19);
 
 class ToolError extends Error {}
@@ -67,7 +70,7 @@ export function buildServer(d: McpDeps): McpServer {
   }, tool("search", async (names, id, a) => {
     const rows = await rpc("search_memories", { p_query: a.query, p_embedding: await vector(a.query), p_workspace: id, p_from: a.date_from ?? null, p_to: nextDay(a.date_to), p_limit: a.limit ?? 10 });
     const good = rows.filter((r: any) => r.word_rank > 0 || (r.similarity ?? 0) >= 0.45);
-    return { ...none(good), results: good.map((r: any) => ({ session_id: r.session_id, session_title: r.session_title, date: r.started_at, workspace: names.get(r.workspace_id), at: clock(r.start_ms), quote: r.content })) };
+    return { ...none(good), results: good.map((r: any) => ({ session_id: r.session_id, session_title: r.session_title, date: when(r), workspace: names.get(r.workspace_id), at: clock(r.start_ms), quote: r.content })) };
   }));
 
   server.registerTool("summary_search", {
@@ -77,7 +80,7 @@ export function buildServer(d: McpDeps): McpServer {
     annotations: READ_ONLY,
   }, tool("summary_search", async (names, id, a) => {
     const rows = await rpc("search_summaries", { p_query: a.query, p_embedding: await vector(a.query), p_workspace: id, p_from: a.date_from ?? null, p_to: nextDay(a.date_to), p_limit: a.limit ?? 10 });
-    return { ...none(rows), results: rows.map(({ workspace_id, started_at, ...r }: any) => ({ ...r, date: started_at, workspace: names.get(workspace_id) })) };
+    return { ...none(rows), results: rows.map(({ workspace_id, started_at, time_zone, ...r }: any) => ({ ...r, date: when({ started_at, time_zone }), workspace: names.get(workspace_id) })) };
   }));
 
   server.registerTool("todo_search", {
@@ -87,7 +90,7 @@ export function buildServer(d: McpDeps): McpServer {
     annotations: READ_ONLY,
   }, tool("todo_search", async (names, id, a) => {
     const rows = await rpc("search_todos", { p_query: a.query, p_status: a.status, p_assignee: a.assignee, p_workspace: id, p_due_before: a.due_before ?? null, p_limit: a.limit ?? 20 });
-    return { ...none(rows), results: rows.map(({ workspace_id, started_at, ...r }: any) => ({ ...r, date: started_at, workspace: names.get(workspace_id) })) };
+    return { ...none(rows), results: rows.map(({ workspace_id, started_at, time_zone, ...r }: any) => ({ ...r, date: when({ started_at, time_zone }), workspace: names.get(workspace_id) })) };
   }));
 
   server.registerTool("fetch", {
@@ -106,8 +109,8 @@ export function buildServer(d: McpDeps): McpServer {
       pages[pages.length - 1] += line;
     }
     if (a.page > pages.length) throw new ToolError(`This transcript has ${pages.length} page(s).`);
-    const { workspace_id, started_at, duration_ms, transcript: _all, ...rest } = s;
-    return { ...rest, date: started_at, workspace: names.get(workspace_id), minutes: Math.round(duration_ms / 60_000),
+    const { workspace_id, started_at, time_zone, duration_ms, transcript: _all, ...rest } = s;
+    return { ...rest, date: when({ started_at, time_zone }), workspace: names.get(workspace_id), minutes: Math.round(duration_ms / 60_000),
       transcript_page: a.page, transcript_pages: pages.length, transcript: pages[a.page - 1] };
   }));
 

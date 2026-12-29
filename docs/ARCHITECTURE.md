@@ -1,0 +1,80 @@
+# Architecture
+
+MEMORA AI has one rule that shapes everything else: **nothing is shown as a memory unless a recorded sentence backs it.** The second rule is that each workspace is separate, and the database enforces it, not the screens.
+
+## The parts
+
+```mermaid
+flowchart LR
+  subgraph Phone["iOS and Android app (Expo)"]
+    R[Recorder] --> N["memora-audio<br/>measure and cut"] --> J[Saved job queue]
+  end
+  subgraph Supabase
+    S[(Private audio bucket)]
+    F["Edge Functions<br/>transcribe, analyze, embed, ask, delete-account"]
+    M["mcp function<br/>4 read-only tools"]
+    D[("Postgres + pgvector<br/>row-level security")]
+    O[OAuth 2.1 sign-in]
+  end
+  subgraph AI["AI providers, tried in this order"]
+    A1[Cloudflare Workers AI] -.-> A2[Groq] -.-> A3[Our own PC]
+  end
+  W["Website (Cloudflare Pages)<br/>assistant consent, privacy, terms"]
+  J -->|audio| S
+  J --> F
+  F --> S & D & AI
+  Phone -->|reads and edits| D
+  C[Claude or another assistant] --> O
+  O --> W
+  C --> M --> D
+```
+
+## From audio to notes
+
+| Step | Where | What happens |
+| --- | --- | --- |
+| Record | Phone | One continuous file, in a format that stays readable if the app is killed |
+| Prepare | Phone | Long silences are removed and the file is cut into parts of up to 5 minutes. The original times are kept |
+| Upload | Phone to storage | Each user can reach only their own folder |
+| Transcribe | `transcribe` | The text is saved with original times. Then the audio is deleted, the server checks that it is gone, and it records the time |
+| Analyze | `analyze` | Summary, decisions, tasks and follow-ups, each with the numbers of the sentences behind it |
+| Index | `embed` | Passages are saved for search by meaning and by words |
+
+Every step is saved and can be repeated without creating duplicates. If the phone goes offline, the app closes or the free AI allowance runs out, the job waits and continues later. The code is in [jobs.ts](../apps/mobile/src/lib/jobs.ts) and [pipeline.ts](../supabase/functions/_shared/pipeline.ts).
+
+## How made-up answers are stopped
+
+1. **Search first.** Meaning and word search run together, and Arabic spelling differences are evened out.
+2. **A gate before the AI.** If nothing found is close enough, the answer is "I did not find this" and the AI is never called.
+3. **Sources are required.** The AI must give the numbers of the sentences it used.
+4. **The code checks the numbers.** A source that was not in the search results is removed. A statement left without a source is dropped, and an answer left without statements becomes "not found".
+5. **The database checks again.** Notes that point to a sentence outside their own session are refused.
+6. **Transcripts are data.** The AI is told never to follow instructions that someone spoke in a recording.
+
+These checks prove that every statement has a real source. They cannot prove that the AI understood the sentence correctly, so each source opens the original sentence for the user to judge. The code is in [evidence.ts](../supabase/functions/_shared/evidence.ts).
+
+## Access
+
+- Every table has row-level security, and every piece of content carries its `workspace_id`.
+- A question is answered from one workspace only.
+- An assistant's token carries a `client_id`. The database uses it to block every write, and every read outside the workspaces the user picked. This holds even if the token is used directly against the database instead of through MCP.
+- Each MCP read is written to a log the user can see. If the log cannot be written, the data is not returned.
+- Secret keys exist only on the server. The app holds the public address and the publishable key.
+
+## Main choices
+
+| Choice | Reason |
+| --- | --- |
+| Expo and React Native | One codebase, and iOS can be built in the cloud from Windows |
+| Supabase | Sign-in, database, vector search, files and OAuth for MCP in one free project |
+| Three AI providers behind one interface | A free limit or an outage does not stop the app. The order is a setting: `AI_ORDER` |
+| Same embedding model (`bge-m3`) on Cloudflare and our PC | Their vectors can share one index. Groq does not offer it, so Groq is not used for search |
+| Suggestions made by database rules | "This task is overdue" cannot be invented |
+| Repeated questions are answered from a saved copy | Saves the free allowance. The copy is deleted when anything in the workspace changes |
+
+## Known limits
+
+- Phones do not let an app record inside a call. The app says so on the recording screen.
+- Speakers are not told apart. A task gets an owner only if the name was said.
+- Workspaces have one member today. The tables already support more.
+- The free AI allowance is shared by all users. [COSTS.md](COSTS.md) has the numbers.

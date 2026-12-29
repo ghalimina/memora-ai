@@ -153,7 +153,7 @@ begin
      from (select m.session_id, m.key_points from public.summaries m join public.sessions s on s.id = m.session_id
            where m.workspace_id = p_workspace and p_latest order by s.started_at desc limit 1) l, jsonb_array_elements(l.key_points) k)
   )
-  select jsonb_agg(jsonb_build_object('kind', f.kind, 'session_id', f.session_id, 'session_title', s.title, 'started_at', s.started_at,
+  select jsonb_agg(jsonb_build_object('kind', f.kind, 'session_id', f.session_id, 'session_title', s.title, 'started_at', s.started_at, 'time_zone', s.time_zone,
     'text', f.text, 'similarity', f.similarity, 'words', f.words, 'segments', (
       select jsonb_agg(jsonb_build_object('id', g.id, 'start_ms', g.start_ms, 'text', g.text) order by g.start_ms)
       from public.segments g where g.id = any (f.segment_ids) and g.workspace_id = p_workspace)) order by f.grp, f.pos desc)
