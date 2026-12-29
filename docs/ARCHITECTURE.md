@@ -75,7 +75,7 @@ These checks prove that every statement has a real source. They cannot prove tha
 ## Known limits
 
 - Phones do not let an app record inside a call. The app says so on the recording screen.
-- Speakers are told apart by voice, on the phone ([speakers.ts](../supabase/functions/_shared/speakers.ts)). It works on Android and iPhone, not in a browser. The user can say how many people talk, name each one, and correct a line. Measured on public recordings, one sentence at a time:
+- Speakers are told apart by voice, on the phone ([speakers.ts](../supabase/functions/_shared/speakers.ts)). The voice model is an open one, CAM++ ([source and licence](COSTS.md#licences)). It works on Android and iPhone, not in a browser. The user can say how many people talk, name each one, and correct a line. Measured on public recordings, one sentence at a time:
   - Arabic speakers, each on their own microphone, 2 to 6 people: the number was right in 20 of 20 mixes, and so was every line.
   - Seven real meetings with one microphone on the table, where people interrupt each other: when told the number, it always made that many groups, and 72% of lines went to the right person (41% to 95%). Without being told, the number was right in 3 of 7.
 - A task gets an owner only if the name was said. The AI does not see who is speaking.

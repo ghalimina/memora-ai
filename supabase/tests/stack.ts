@@ -17,7 +17,7 @@ function jwt(claims: object) {
 }
 const sign = (path: string) => createHmac("sha256", SECRET).update(path).digest("hex");
 type User = { id: string; email: string; password: string };
-export type Stack = { url: string; db: PGlite; files: Map<string, Buffer>; ai: { transcript: { start: number; end: number; text: string }[]; chat(prompt: string, schema: string): unknown; down: boolean };
+export type Stack = { url: string; db: Pick<PGlite, "query">; files: Map<string, Buffer>; ai: { transcript: { start: number; end: number; text: string }[]; chat(prompt: string, schema: string): unknown; down: boolean };
   addUser(email: string, password: string): Promise<User>; token(user: string, clientId?: string): string; stop(): Promise<void> };
 
 /** One number per word, so texts that share words are close to each other. */
@@ -35,11 +35,17 @@ export async function startStack(port = 0): Promise<Stack> {
   const pg = new PGLiteSocketServer({ db, port: 0, host: "127.0.0.1", maxConnections: 5 } as any);
   await pg.start();
   const pgPort = (pg as any).server?.address()?.port ?? (pg as any).port;
+  // PostgREST shares this one connection, so a query from outside waits until no request is in the middle of a transaction.
+  let active = 0;
+  const query = (async (...a: Parameters<PGlite["query"]>) => {
+    while (active) await new Promise((r) => setTimeout(r, 5));
+    return db.query(...a);
+  }) as PGlite["query"];
   const users: User[] = [], files = new Map<string, Buffer>(), refresh = new Map<string, string>();
   const ai: Stack["ai"] = { transcript: [], chat: () => ({}), down: false };
   const token = (user: string, clientId?: string) => jwt({ iss: `${stack.url}/auth/v1`, sub: user, aud: "authenticated", role: "authenticated", email: users.find((u) => u.id === user)?.email, ...(clientId && { client_id: clientId }) });
   const addUser = async (email: string, password: string) => {
-    const id = (await db.query<{ id: string }>("insert into auth.users (raw_user_meta_data) values ($1) returning id", [{ language: "en" }])).rows[0].id;
+    const id = (await query<{ id: string }>("insert into auth.users (raw_user_meta_data) values ($1) returning id", [{ language: "en" }])).rows[0].id;
     const u = { id, email, password };
     users.push(u);
     return u;
@@ -66,7 +72,8 @@ export async function startStack(port = 0): Promise<Stack> {
       // Supabase's gateway turns its API keys into roles in the same way.
       if (secret) headers.authorization = `Bearer ${jwt({ role: "service_role" })}`;
       else if (!me()) delete headers.authorization;
-      const r = await fetch(restUrl + path.slice(8) + url.search, { method: req.method, headers, body: ["GET", "HEAD"].includes(req.method!) ? undefined : body });
+      active++;
+      const r = await fetch(restUrl + path.slice(8) + url.search, { method: req.method, headers, body: ["GET", "HEAD"].includes(req.method!) ? undefined : body }).finally(() => active--);
       if (!r.ok) console.log("rest", r.status, req.method, path + url.search, await r.clone().text());
       const h = Object.fromEntries([...r.headers].filter(([k]) => !["transfer-encoding", "content-length", "connection"].includes(k) && !k.startsWith("access-control")));
       return res.writeHead(r.status, { ...h, ...cors }).end(Buffer.from(await r.arrayBuffer()));
@@ -82,7 +89,7 @@ export async function startStack(port = 0): Promise<Stack> {
     if (path === "/auth/v1/logout") return send(204);
     if (path === "/auth/v1/user") { const u = users.find((x) => x.id === me()?.sub); return u ? send(200, publicUser(u)) : send(401, {}); }
     if (path === "/auth/v1/.well-known/jwks.json") return send(200, { keys: [] });
-    if (path.startsWith("/auth/v1/admin/users/") && secret) { await db.query("delete from auth.users where id = $1", [path.split("/").pop()]); return send(200, {}); }
+    if (path.startsWith("/auth/v1/admin/users/") && secret) { await query("delete from auth.users where id = $1", [path.split("/").pop()]); return send(200, {}); }
 
     if (path.startsWith("/storage/v1/object/")) {
       const mine = (p: string) => secret || p.split("/")[0] === me()?.sub;
@@ -121,7 +128,7 @@ export async function startStack(port = 0): Promise<Stack> {
     send(404, { message: `no ${path}` });
   }
   await new Promise<void>((r) => server.listen(port, "127.0.0.1", r));
-  const stack: Stack = { url: `http://127.0.0.1:${(server.address() as any).port}`, db, files, ai, addUser, token,
+  const stack: Stack = { url: `http://127.0.0.1:${(server.address() as any).port}`, db: { query }, files, ai, addUser, token,
     async stop() { rest?.kill(); server.closeAllConnections(); server.close(); await pg.stop(); await db.close(); } };
 
   const restPort = 20000 + Math.floor(Math.random() * 20000);

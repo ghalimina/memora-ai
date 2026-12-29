@@ -41,4 +41,14 @@ Publishing in the stores needs an Apple Developer account and a Google Play acco
 
 ## Licences
 
-All AI models used are open models. The app is our own code. It uses open-source packages, listed in `package.json` and `apps/mobile/package.json`.
+The app is our own code. It uses open-source packages, listed in `package.json` and `apps/mobile/package.json`. Every AI model is open, and its licence allows commercial use:
+
+| Model | Used for | Licence |
+| --- | --- | --- |
+| [Whisper large-v3-turbo](https://huggingface.co/openai/whisper-large-v3-turbo) | Speech to text | MIT |
+| [Gemma 4](https://huggingface.co/google/gemma-4-26B-A4B-it) (26B on Cloudflare, E2B on our PC) | Notes and answers | Apache 2.0 |
+| [gpt-oss-120b](https://huggingface.co/openai/gpt-oss-120b) | Notes and answers on Groq | Apache 2.0 |
+| [bge-m3](https://huggingface.co/BAAI/bge-m3) | Search by meaning | MIT |
+| [CAM++, from 3D-Speaker](https://www.modelscope.cn/models/iic/speech_campplus_sv_zh_en_16k-common_advanced) | Telling speakers apart, on the phone | Apache 2.0 |
+
+The CAM++ file ships inside the app as `voice.onnx`. It is a changed copy: steps were added at the start so it accepts plain audio. It runs with ONNX Runtime (MIT).

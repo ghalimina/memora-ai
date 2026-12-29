@@ -89,7 +89,7 @@ public class MemoraAudioModule: Module {
         input.framePosition = start
         try input.read(into: part, frameCount: AVAudioFrameCount(frames))
         converter.downmix = true
-        var given = false
+        nonisolated(unsafe) var given = false // the converter calls the block below on this thread, before it returns
         converter.convert(to: voice, error: nil) { _, status in
           status.pointee = given ? .endOfStream : .haveData
           defer { given = true }

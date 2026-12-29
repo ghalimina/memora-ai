@@ -10,7 +10,7 @@ workflows:
       groups:
         - memora # EXPO_PUBLIC_SUPABASE_URL, EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY, EXPO_PUBLIC_SUPPORT_EMAIL
       node: 24
-      xcode: latest
+      xcode: 27.2 # Expo SDK 58 is built with Xcode 27
       cocoapods: default
       vars:
         CI: "1"
@@ -32,13 +32,14 @@ workflows:
           set -o pipefail
           WORKSPACE=$(ls -d ios/*.xcworkspace | head -1)
           xcodebuild -workspace "$WORKSPACE" -scheme "$(basename "$WORKSPACE" .xcworkspace)" -configuration Release \
-            -destination 'generic/platform=iOS Simulator' -derivedDataPath ios/build ARCHS=arm64 CODE_SIGNING_ALLOWED=NO | xcbeautify
+            -destination 'generic/platform=iOS Simulator' -derivedDataPath ios/build ARCHS=arm64 CODE_SIGNING_ALLOWED=NO 2>&1 | tee ios-build.log | xcbeautify
       - name: Pack the app
         script: |
           APP=$(ls -d ios/build/Build/Products/Release-iphonesimulator/*.app | head -1)
           ditto -c -k --keepParent "$APP" memora-ios-simulator.zip
     artifacts:
       - apps/mobile/memora-ios-simulator.zip
+      - apps/mobile/ios-build.log
 
   ios-release:
     name: iOS release for real iPhones, unsigned (needs an Apple account only to sign it)
@@ -49,7 +50,7 @@ workflows:
       groups:
         - memora # EXPO_PUBLIC_SUPABASE_URL, EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY, EXPO_PUBLIC_SUPPORT_EMAIL
       node: 24
-      xcode: latest
+      xcode: 27.2 # Expo SDK 58 is built with Xcode 27
       cocoapods: default
       vars:
         CI: "1"
@@ -71,10 +72,11 @@ workflows:
           set -o pipefail
           WORKSPACE=$(ls -d ios/*.xcworkspace | head -1)
           xcodebuild -workspace "$WORKSPACE" -scheme "$(basename "$WORKSPACE" .xcworkspace)" -configuration Release \
-            -destination 'generic/platform=iOS' -derivedDataPath ios/build ARCHS=arm64 CODE_SIGNING_ALLOWED=NO | xcbeautify
+            -destination 'generic/platform=iOS' -derivedDataPath ios/build ARCHS=arm64 CODE_SIGNING_ALLOWED=NO 2>&1 | tee ios-build.log | xcbeautify
       - name: Pack the app
         script: |
           APP=$(ls -d ios/build/Build/Products/Release-iphoneos/*.app | head -1)
           mkdir Payload && cp -R "$APP" Payload/ && ditto -c -k --keepParent Payload memora-ios-unsigned.ipa
     artifacts:
       - apps/mobile/memora-ios-unsigned.ipa
+      - apps/mobile/ios-build.log
