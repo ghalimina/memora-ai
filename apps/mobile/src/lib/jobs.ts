@@ -119,6 +119,14 @@ export async function resume(recordingNow: string | null) {
   }
   void run();
   void indexStale();
+  void clearUnsent();
+}
+
+/** Deletes audio that waited for an email and was never sent. */
+async function clearUnsent() {
+  if (!(await supabase.auth.getSession()).data.session) return;
+  const r = await supabase.from("instinct_mail").select("session_id").eq("state", "waiting").lt("created_at", new Date(Date.now() - 6 * 3600_000).toISOString()).limit(1);
+  if (r.data?.length) await callFunction("instinct", {}).catch(() => {}); // tried again the next time
 }
 
 let running = false;

@@ -33,6 +33,9 @@ import_map = "./functions/deno.json"
 [functions.delete-account]
 verify_jwt = false
 import_map = "./functions/deno.json"
+[functions.instinct]
+verify_jwt = false
+import_map = "./functions/deno.json"
 [functions.mcp]
 verify_jwt = false
 import_map = "./functions/deno.json"

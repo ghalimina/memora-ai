@@ -20,6 +20,7 @@ export default function Settings() {
       <Header title={t("settings")} />
       <T tone="soft" style={{ writingDirection: "ltr" }}>{user?.email}</T>
       {row("sparkles-outline", t("aiAccess"), () => router.push("/ai-access"))}
+      {row("mail-unread-outline", t("instinct"), () => router.push("/instinct"))}
       {row("briefcase-outline", t("workspace"), () => router.push("/workspaces"))}
       <Card><T bold>{t("usage")}</T><T tone="soft">{`${t("audioMinutes")}: ${Math.ceil((usage.data?.audio_seconds ?? 0) / 60)}  ·  ${t("questions")}: ${usage.data?.questions ?? 0}`}</T></Card>
       <Choice<Lang> label={t("language")} value={lang} onChange={(l) => { if (!recorder.id) void setLang(l); }} options={[{ value: "ar", label: "العربية" }, { value: "en", label: "English" }]} />

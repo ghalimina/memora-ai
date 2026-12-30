@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { Linking, View } from "react-native";
 import { router } from "expo-router";
 import { clock, useT } from "@/lib/i18n";
+import { sending, useInstinct } from "@/lib/instinct";
 import { useRecorder } from "@/lib/recorder";
 import { useApp } from "@/lib/session";
 import { PeopleChoice, type People } from "@/lib/people";
@@ -20,7 +21,7 @@ function Level() {
 }
 
 export default function Record() {
-  const { t, tError } = useT(), { user, workspace } = useApp(), r = useRecorder();
+  const { t, tError } = useT(), { user, workspace } = useApp(), r = useRecorder(), instinct = useInstinct();
   const [agreed, setAgreed] = useState(false), [keepAudio, setKeepAudio] = useState(false), [language, setLanguage] = useState<"auto" | "ar" | "en">("auto"), [people, setPeople] = useState<People>("auto");
   const [busy, setBusy] = useState(false), [error, setError] = useState<"mic" | "other" | null>(null), [asking, setAsking] = useState(false);
 
@@ -53,6 +54,7 @@ export default function Record() {
     <Screen edges={["top", "bottom"]} footer={<View style={{ padding: 20, paddingTop: 8 }}><Button icon="mic" label={t("start")} busy={busy} disabled={!agreed || !workspace} onPress={start} /></View>}>
       <Header title={t("recordTitle")} onBack={close}><WorkspaceSwitch /></Header>
       <Toggle label={t("everyoneAgrees")} value={agreed} onChange={setAgreed} />
+      {sending(instinct.link) ? <Note tone="warn" text={t("instinctRecord")} /> : null}
       <Toggle label={t("keepAudio")} info={t("keepAudioInfo")} value={keepAudio} onChange={setKeepAudio} />
       <Choice label={t("spoken")} value={language} onChange={setLanguage} options={[{ value: "auto", label: t("auto") }, { value: "ar", label: t("arabic") }, { value: "en", label: t("english") }]} />
       <PeopleChoice value={people} onChange={setPeople} />

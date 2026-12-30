@@ -46,7 +46,7 @@ before(async () => {
     SUPABASE_URL: base, SUPABASE_PUBLISHABLE_KEYS: JSON.stringify({ default: "sb_publishable_test" }), SUPABASE_SECRET_KEYS: JSON.stringify({ default: "sb_secret_test" }),
     SUPABASE_JWKS: JSON.stringify({ keys: [{ ...publicKey.export({ format: "jwk" }), alg: "ES256", use: "sig", kid: "k1" }] }), SUPABASE_FUNCTION_SLUG: "mcp", AI_ORDER: "local", LOCAL_AI_URL: "", LOCAL_AI_TOKEN: "",
   });
-  fns = Object.fromEntries(await Promise.all(["mcp", "ask", "transcribe", "analyze", "embed", "delete-account"].map(async (n) => [n, (await import(`../functions/${n}/index.ts`)).default])));
+  fns = Object.fromEntries(await Promise.all(["mcp", "ask", "transcribe", "analyze", "embed", "delete-account", "instinct"].map(async (n) => [n, (await import(`../functions/${n}/index.ts`)).default])));
   a = await addUser(db);
   work = await addSession(db, a.business, a.user, "Ahmed sends the offer, budget fifty thousand");
   home = await addSession(db, a.personal, a.user, "doctor visit budget");
@@ -146,4 +146,17 @@ test("the app gets clear errors and never internal details", async () => {
   const r = await post("analyze", t, { session_id: a.user });
   assert.deepEqual([r.status, await r.json()], [404, { error: "not_found" }]);
   assert.equal((await post("delete-account", t, {})).status, 400);
+});
+
+test("the email script needs its own key, and the app's part needs a signed-in user", async () => {
+  const script = (key: string, body: unknown) => fns.instinct.fetch(new Request("https://demo.supabase.co/functions/v1/instinct", { method: "POST", headers: { "x-instinct-key": key }, body: JSON.stringify(body) }));
+  assert.equal((await post("instinct", null)).status, 401);
+  assert.equal((await script("wrong", { action: "next" })).status, 401);
+  const [{ k }] = await as(db, a, "select instinct_connect('1') k");
+  const r = await script(k, { action: "next" });
+  assert.deepEqual([r.status, await r.json()], [200, { parts: [] }]);
+  assert.equal((await script(k, { action: "sent", id: "../x" })).status, 400);
+  assert.equal((await script(k, { action: "drop" })).status, 400);
+  assert.deepEqual(await (await post("instinct", token(a.user))).json(), { removed: 0 });
+  assert.equal((await post("instinct", token(a.user, "claude"))).status, 403);
 });

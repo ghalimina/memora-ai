@@ -149,6 +149,6 @@ export async function startStack(port = 0): Promise<Stack> {
     SUPABASE_JWKS: KEYS, SUPABASE_FUNCTION_SLUG: "mcp",
     AI_ORDER: "local", LOCAL_AI_URL: `${stack.url}/ai`, LOCAL_AI_TOKEN: "x", LOCAL_CHAT_MODEL: "x",
   });
-  fns = Object.fromEntries(await Promise.all(["mcp", "ask", "transcribe", "analyze", "embed", "delete-account"].map(async (n) => [n, (await import(`../functions/${n}/index.ts`)).default])));
+  fns = Object.fromEntries(await Promise.all(["mcp", "ask", "transcribe", "analyze", "embed", "delete-account", "instinct"].map(async (n) => [n, (await import(`../functions/${n}/index.ts`)).default])));
   return stack;
 }

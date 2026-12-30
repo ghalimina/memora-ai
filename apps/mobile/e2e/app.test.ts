@@ -212,6 +212,42 @@ test("the Arabic app", async () => {
   assert.deepEqual((p as any).problems, []);
 });
 
+test("a second transcript by email is agreed to first, and its text replaces ours", async () => {
+  const script = async (key: string, body: unknown) => { const r = await fetch(`${stack.url}/functions/v1/instinct`, { method: "POST", headers: { "x-instinct-key": key }, body: JSON.stringify(body) }); return { status: r.status, body: await r.json() as any }; };
+  const ar = await signedIn("ar");
+  await press(ar, "الإعدادات"); await press(ar, "Instinct"); await sees(ar, "موافق إن كل تسجيل"); await shot(ar, "ar-instinct-off");
+  const p = await signedIn("en");
+  await press(p, "Settings"); await press(p, "Instinct"); await sees(p, "I agree that every new recording");
+  await press(p, "Turn on"); assert.ok(!(await text(p)).includes("Your key"), "nothing happens without agreeing");
+  await press(p, "I agree that every new recording is sent from my Gmail to the address I choose"); await press(p, "Turn on");
+  await sees(p, "Your key, shown only now"); await sees(p, "Gmail is not connected yet"); await shot(p, "instinct-key");
+  const key = /\b[0-9a-f]{64}\b/.exec(await text(p))![0];
+  assert.deepEqual(await script(key, { action: "next" }), { status: 200, body: { parts: [] } });
+  await press(p, "Back"); await press(p, "Instinct"); await sees(p, "Gmail last connected"); await shot(p, "instinct-on");
+  assert.ok(!(await text(p)).includes(key), "the key is not shown again");
+  await press(p, "Back"); await press(p, "Memories"); await press(p, "Record"); await sees(p, "also be emailed to Instinct"); await shot(p, "instinct-record"); await press(p, "Back");
+
+  const id = crypto.randomUUID(), path = `${user}/${id}/0.m4a`;
+  check(await api.from("sessions").insert({ id, workspace_id: business, title: "Better text", source: "recording", started_at: new Date().toISOString(), time_zone: "Africa/Cairo", duration_ms: 60_000, chunk_count: 1, keep_audio: false }));
+  check(await api.from("session_chunks").insert({ session_id: id, workspace_id: business, chunk_index: 0, path, ranges: [{ start: 0, end: 60_000 }] }));
+  check(await api.storage.from("audio").upload(path, new Blob([new Uint8Array(5000)]), { contentType: "audio/mp4" }));
+  assert.deepEqual(check(await api.functions.invoke("transcribe", { body: { session_id: id, chunk_index: 0 } })), { state: "done", audio_deleted: false });
+  for (const f of ["analyze", "embed"]) check(await api.functions.invoke(f, { body: { session_id: id } }));
+  const [part] = (await script(key, { action: "next" })).body.parts;
+  assert.ok((await (await fetch(part.url)).arrayBuffer()).byteLength >= 5000, "the script can download the audio");
+  assert.deepEqual((await script(key, { action: "sent", id: part.id })).body, { audio_deleted: true });
+  assert.equal(stack.files.has(path), false);
+  await press(p, "Workspace: Personal"); await press(p, "Acme"); await press(p, "Better text"); await sees(p, "Waiting for a better text"); await sees(p, "Audio deleted"); await shot(p, "instinct-waiting");
+  const reply = "[00:00] We agreed that the launch is on the tenth of January.\n[00:05] Ahmed Samir will send the price offer to the client by Thursday.\n[00:10] الميزانية خمسين ألف جنيه، وسارة هتراجع العقد.\n\nSummary\nA launch.";
+  assert.deepEqual((await script(key, { action: "answer", id: part.id, text: reply })).body, { done: true, result: "saved" });
+  await press(p, "Back"); await press(p, "Better text"); await sees(p, "Text improved by Instinct"); await sees(p, "Ahmed Samir will send"); await shot(p, "instinct-done");
+
+  await press(p, "Back"); await press(p, "Settings"); await press(p, "Instinct"); await press(p, "Turn off"); await sees(p, "I agree that every new recording");
+  assert.equal((await script(key, { action: "next" })).status, 401);
+  check(await api.from("sessions").delete().eq("id", id));
+  assert.deepEqual([...(p as any).problems, ...(ar as any).problems], []);
+});
+
 test("deleting a session and the account leaves nothing behind", async () => {
   const p = await signedIn("en");
   await press(p, "Workspace: Personal"); await press(p, "Acme"); await press(p, "Launch planning"); await press(p, "Delete session"); await press(p, "Delete"); await sees(p, "No memories yet");

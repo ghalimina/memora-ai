@@ -28,7 +28,7 @@ before(async () => {
 test("every table has row security, and visitors reach none of them", async () => {
   const t = (await db.query<any>("select relname, relrowsecurity from pg_class where relnamespace = 'public'::regnamespace and relkind = 'r'")).rows;
   assert.deepEqual(t.filter((x) => !x.relrowsecurity), []);
-  assert.deepEqual(t.map((x) => x.relname).sort(), [...CONTENT, ...APP_ONLY, "workspaces", "answer_cache"].sort());
+  assert.deepEqual(t.map((x) => x.relname).sort(), [...CONTENT, ...APP_ONLY, "workspaces", "answer_cache", "instinct_links", "instinct_mail"].sort());
   for (const { relname } of t) await assert.rejects(as(db, "anon", `select * from ${relname}`), /permission denied/, relname);
 });
 

@@ -21,7 +21,7 @@ export class AppError extends Error {
 
 const KNOWN: Record<string, number> = { not_found: 404, consent_required: 403, transcript_not_ready: 409 };
 
-async function rpc(d: Deps, name: string, args: Record<string, unknown>): Promise<any> {
+export async function rpc(d: Deps, name: string, args: Record<string, unknown>): Promise<any> {
   const { data, error } = await d.admin.rpc(name, args);
   if (!error) return data;
   if (KNOWN[error.message]) throw new AppError(error.message, KNOWN[error.message]);
@@ -56,7 +56,7 @@ function readRanges(v: unknown): Range[] {
 }
 
 /** Deletes the audio, then checks that it is really gone before recording the time. */
-async function deleteAudio(d: Deps, session: string, chunk: number, path: string): Promise<boolean> {
+export async function deleteAudio(d: Deps, session: string, chunk: number, path: string): Promise<boolean> {
   await d.audio.remove(path);
   if (await d.audio.exists(path)) return false;
   await rpc(d, "mark_audio_deleted", { p_session: session, p_chunk: chunk });
@@ -87,8 +87,10 @@ export async function transcribe(d: Deps, user: string, session: string, chunk: 
     if (charged) await quota(d, user, -charged, 0);
     return failed(d, session, "transcribe", e, chunk);
   }
+  // Only when the user turned on the second transcript: the audio stays until it is sent. Nothing here can stop the recording.
+  const stays = await rpc(d, "instinct_queue", { p_user: user, p_session: session, p_chunk: chunk }).catch(() => false);
   // The transcript is saved. If deleting fails now, the app shows that the audio still exists and can retry.
-  const audioDeleted = c.keep_audio ? false : await deleteAudio(d, session, chunk, c.path).catch(() => false);
+  const audioDeleted = c.keep_audio || stays ? false : await deleteAudio(d, session, chunk, c.path).catch(() => false);
   return { state: "done" as const, audio_deleted: audioDeleted };
 }
 

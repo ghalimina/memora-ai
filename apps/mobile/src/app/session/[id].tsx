@@ -3,6 +3,7 @@ import { FlatList, Pressable, View } from "react-native";
 import { router, useLocalSearchParams } from "expo-router";
 import { clock, facts, formatDate, formatTime, useT } from "@/lib/i18n";
 import { deleteSession, indexAgain } from "@/lib/jobs";
+import { useInstinctState } from "@/lib/instinct";
 import { Playback, type AudioPart, type PlayFrom } from "@/lib/playback";
 import { useRecorder } from "@/lib/recorder";
 import { useApp, useLoad } from "@/lib/session";
@@ -40,6 +41,7 @@ export default function SessionScreen() {
     return { data: { ...r.data, segments }, error: null };
   }, [id]);
 
+  const better = useInstinctState(id, reload);
   const lines = new Map(s?.segments.map((x) => [x.id, x]));
   const at = focus ? s?.segments.findIndex((x) => x.id === focus) ?? -1 : -1;
   useEffect(() => {
@@ -81,6 +83,7 @@ export default function SessionScreen() {
         {s.audio_deleted_at ? <View style={[S.row, { gap: 4 }]}><Icon name="shield-checkmark-outline" size={16} color={C.good} /><T size="small" tone="good">{`${t("audioDeleted")} ${formatTime(s.audio_deleted_at, lang)}`}</T></View>
           : s.keep_audio ? <T size="small" tone="warn">{t("audioKept")}</T> : null}
       </View>
+      {better ? <T size="small" tone={better === "done" ? "good" : "soft"}>{t(better === "done" ? "instinctDone" : "instinctWaiting")}</T> : null}
       {s.status !== "ready" ? <Note tone="warn" text={t("processing")} /> : null}
       <Note text={error} />
       <Choice value={view} onChange={setView} options={[{ value: "notes", label: t("summary") }, { value: "transcript", label: t("transcript") }]} />
