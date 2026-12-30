@@ -4,8 +4,14 @@ appId: ai.memora.team4
 - tapOn: "Import audio"
 - waitForAnimationToEnd: { timeout: 8000 }
 - takeScreenshot: 05-file-picker
-- runFlow: { when: { notVisible: "meeting.*" }, commands: [{ tapOn: { text: "Browse", optional: true } }, { waitForAnimationToEnd: { timeout: 4000 } }, { tapOn: { text: "On My iPhone", optional: true } }, { waitForAnimationToEnd: { timeout: 4000 } }, { takeScreenshot: 06-file-picker-folder }] }
-- tapOn: "meeting.*"
+# The file picker belongs to iOS and its contents are hidden from the test tool, so these are places on the screen.
+- tapOn: { point: "71%,94%" } # Browse
+- waitForAnimationToEnd: { timeout: 6000 }
+- takeScreenshot: 06-browse
+- tapOn: { point: "20%,28%" } # the first file
+- waitForAnimationToEnd: { timeout: 6000 }
+- takeScreenshot: 06b-after-first-tap
+- runFlow: { when: { notVisible: "Add this file" }, commands: [{ tapOn: { point: "20%,28%" } }, { waitForAnimationToEnd: { timeout: 6000 } }, { takeScreenshot: 06c-after-second-tap }] }
 - extendedWaitUntil: { visible: "Add this file", timeout: 15000 }
 - tapOn: "Everyone in this recording knew.*"
 - takeScreenshot: 07-import
