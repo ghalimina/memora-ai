@@ -2,6 +2,7 @@
 # Tries the app on an iPhone simulator, on a Mac: bash apps/mobile/e2e/iphone/run.sh <path to the .app> <results folder>
 # Needs Maestro, Node 24, `npm ci` in the project root, and POSTGREST=path to PostgREST 13. The app must be built for http://127.0.0.1:54999.
 set -u
+export MAESTRO_DRIVER_STARTUP_TIMEOUT=240000 # a cloud Mac can need minutes to start the test tool
 APP=$1; OUT=$2; HERE=$(cd "$(dirname "$0")" && pwd); ID=ai.memora.team4
 mkdir -p "$OUT"
 node "$HERE/server.ts" > "$OUT/server.log" 2>&1 & SERVER=$!
@@ -26,6 +27,7 @@ echo "phone files: $FILES"
 
 # The first look does not depend on the test tool.
 xcrun simctl launch "$PHONE" $ID; sleep 12; xcrun simctl io "$PHONE" screenshot "$OUT/00-first-open.png"
+for i in 1 2 3; do maestro --device "$PHONE" hierarchy > /dev/null 2>&1 && break; echo "test tool not ready, try $i"; done
 for FLOW in "$HERE"/*.yaml; do
   NAME=$(basename "$FLOW" .yaml)
   [ -f "$OUT/failed-1-sign-in.png" ] && echo "SKIP $NAME" && continue # nothing works without signing in
