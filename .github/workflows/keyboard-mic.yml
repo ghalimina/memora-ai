@@ -1,35 +1,17 @@
-# Tries the phone's speech engine on a virtual Android phone. Runs only on this test branch.
-name: keyboard-mic
+# Compares the two sizes of Whisper on made-up Egyptian conversations. Runs only on this test branch.
+name: speech-models
 on: { push: { branches: [keyboard-mic-test] } }
 permissions: { contents: read }
 jobs:
   try:
     runs-on: ubuntu-latest
-    timeout-minutes: 25
-    strategy: { fail-fast: false, matrix: { api: [34, 35] } }
+    timeout-minutes: 30
+    strategy: { fail-fast: false, matrix: { model: [large-v3, large-v3-turbo] } }
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
-        with: { distribution: temurin, java-version: 17 }
-      - uses: gradle/actions/setup-gradle@v4
-        with: { gradle-version: 8.10.2 }
-      - name: Build
-        working-directory: apps/mobile/e2e/keyboard-mic
-        run: |
-          M=../../modules/memora-audio/android/src/main/java/ai/memora/audio
-          cp $M/Dictation.kt $M/AudioFiles.kt $M/Voices.kt app/src/main/java/ai/memora/audio/
-          gradle :app:assembleDebug --console=plain
-      - name: Allow the emulator to use the processor's virtual machine support
-        run: echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules && sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
-      - uses: reactivecircus/android-emulator-runner@v2
-        with:
-          api-level: ${{ matrix.api }}
-          target: google_apis_playstore
-          arch: x86_64
-          profile: pixel_7
-          disable-animations: true
-          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot
-          script: bash apps/mobile/e2e/keyboard-mic/try.sh
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: pip install -q faster-whisper==1.2.1 "av<17"
+      - run: python apps/mobile/e2e/keyboard-mic/speech/run.py ${{ matrix.model }} apps/mobile/e2e/keyboard-mic/speech
       - uses: actions/upload-artifact@v4
-        if: always()
-        with: { name: "results-${{ matrix.api }}", path: results }
+        with: { name: "${{ matrix.model }}", path: out.json }
