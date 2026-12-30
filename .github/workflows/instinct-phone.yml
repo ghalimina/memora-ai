@@ -67,21 +67,27 @@ jobs:
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules && sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
           B=$ANDROID_HOME/cmdline-tools/latest/bin; (yes || true) | $B/sdkmanager emulator platform-tools "system-images;android-34;google_apis;x86_64" >/dev/null
+          export ANDROID_AVD_HOME=$HOME/.android/avd; mkdir -p $ANDROID_AVD_HOME; ls -l /dev/kvm
           echo no | $B/avdmanager create avd -n t -k "system-images;android-34;google_apis;x86_64" -d pixel_7 --force
           pulseaudio --start --exit-idle-time=-1; pactl load-module module-null-sink sink_name=talk; pactl load-module module-null-sink sink_name=out; pactl set-default-source talk.monitor; pactl set-default-sink out
           echo "$ANDROID_HOME/platform-tools" >> $GITHUB_PATH; export PATH=$PATH:$ANDROID_HOME/platform-tools
           nohup $ANDROID_HOME/emulator/emulator -avd t -no-window -no-snapshot -no-boot-anim -gpu swiftshader_indirect -grpc 8554 -no-metrics -memory 2560 -allow-host-audio > results/emulator.log 2>&1 &
-          timeout 300 adb wait-for-device shell 'while [ "$(getprop sys.boot_completed)" != 1 ]; do sleep 2; done'
+          E=$!; for i in $(seq 80); do
+            kill -0 $E 2>/dev/null || { echo "the emulator stopped"; tail -60 results/emulator.log; exit 1; }
+            [ "$(timeout 10 adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ] && break; sleep 4
+          done
+          adb devices; [ "$(timeout 10 adb shell getprop sys.boot_completed | tr -d '\r')" = 1 ] || { tail -60 results/emulator.log; free -m; exit 1; }
           for s in window_animation_scale transition_animation_scale animator_duration_scale; do adb shell settings put global $s 0; done
           adb install -g apps/mobile/app-test.apk; free -m
       - name: Record and send
         run: bash apps/mobile/e2e/instinct-phone/run.sh ${{ matrix.mic }}
       - if: always()
-        run: adb logcat -d > results/logcat.txt; grep -E "FATAL|MemoraAudio" results/logcat.txt | tail -20; tail -c 5000 results/server.log
+        run: timeout 30 adb logcat -d > results/logcat.txt; grep -E "FATAL|MemoraAudio" results/logcat.txt | tail -20; tail -c 5000 results/server.log
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: "sent-${{ matrix.mic }}", path: results }
       - name: Wait for the real reply
+        timeout-minutes: 55
         run: |
           ID=$(sed -n 's/^Subject: MEMORA //p' results/mail/mail.txt)
           for i in $(seq 200); do
