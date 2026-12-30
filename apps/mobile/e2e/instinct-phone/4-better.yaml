@@ -1,0 +1,11 @@
+appId: ai.memora.team4
+---
+- launchApp
+- extendedWaitUntil: { visible: "Instinct test", timeout: 60000 }
+- tapOn: "Instinct test"
+- extendedWaitUntil: { visible: "Text improved by Instinct", timeout: 60000 }
+- takeScreenshot: 10-improved-notes
+- scroll
+- takeScreenshot: 11-instinct-text
+- scroll
+- takeScreenshot: 12-instinct-text

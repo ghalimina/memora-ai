@@ -1,0 +1,12 @@
+appId: ai.memora.team4
+---
+- tapOn: "Finish"
+- extendedWaitUntil: { visible: "Instinct test", timeout: 420000 }
+- takeScreenshot: 06-memories
+- tapOn: "Instinct test"
+- extendedWaitUntil: { visible: "Waiting for a better text from Instinct", timeout: 40000 }
+- takeScreenshot: 07-waiting-notes
+- scroll
+- takeScreenshot: 08-our-text
+- scroll
+- takeScreenshot: 09-our-text

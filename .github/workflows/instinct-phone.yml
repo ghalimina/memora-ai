@@ -31,3 +31,66 @@ jobs:
           grep -q usesCleartextTraffic android/app/src/main/AndroidManifest.xml
           (cd android && ./gradlew :app:assembleRelease -PreactNativeArchitectures=x86_64 --console=plain)
           cp android/app/build/outputs/apk/release/*.apk app-test.apk
+  phone:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 100
+    strategy: { fail-fast: false, matrix: { mic: [grpc, pulse] } }
+    env: { MAESTRO_DRIVER_STARTUP_TIMEOUT: "240000", MAESTRO_CLI_NO_ANALYTICS: "1", LOCAL_AI_TOKEN_REAL: only-for-this-test-0123456789abcdef, WHISPER_URL: "http://127.0.0.1:8787" }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache/restore@v4
+        with: { path: apps/mobile/app-test.apk, fail-on-cache-miss: true, key: "apk-${{ hashFiles('apps/mobile/src/**', 'apps/mobile/modules/**', 'apps/mobile/package-lock.json', 'apps/mobile/app.config.ts', 'content/**') }}" }
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - uses: actions/cache@v4
+        with: { path: ~/.cache/huggingface, key: whisper-turbo }
+      - name: Tools
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq pulseaudio pulseaudio-utils ffmpeg >/dev/null
+          npm install --no-audit --no-fund & grep -v nvidia local-ai/requirements.txt > /tmp/req.txt; pip install -q -r /tmp/req.txt & 
+          (curl -fsSL https://get.maestro.mobile.dev | bash >/dev/null) & 
+          (mkdir -p /tmp/grpc && cp apps/mobile/e2e/instinct-phone/inject.mjs /tmp/grpc && cd /tmp/grpc && npm init -y >/dev/null && npm i --no-audit --no-fund @grpc/grpc-js @grpc/proto-loader) &
+          wait; echo "$HOME/.maestro/bin" >> $GITHUB_PATH
+          curl -fsSL https://github.com/PostgREST/postgrest/releases/download/v13.0.7/postgrest-v13.0.7-linux-static-x86-64.tar.xz | tar xJ -C /tmp
+          ffmpeg -v error -y -i apps/mobile/e2e/instinct-phone/talk.m4a -ar 16000 -ac 1 /tmp/talk.wav; ffmpeg -v error -y -i /tmp/talk.wav -f s16le /tmp/talk.pcm
+      - name: Start the servers
+        run: |
+          mkdir -p results
+          WHISPER_DEVICE=cpu LOCAL_AI_TOKEN=$LOCAL_AI_TOKEN_REAL nohup python -m uvicorn server:app --app-dir local-ai --host 127.0.0.1 --port 8787 > results/whisper.log 2>&1 &
+          POSTGREST=/tmp/postgrest nohup node apps/mobile/e2e/instinct-phone/server.ts > results/server.log 2>&1 &
+          for i in $(seq 100); do grep -q ready results/server.log && curl -sf -H "Authorization: Bearer $LOCAL_AI_TOKEN_REAL" 127.0.0.1:8787/health && break; sleep 3; done
+          grep ready results/server.log || { cat results/*.log; exit 1; }
+      - name: Start the phone
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules && sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+          B=$ANDROID_HOME/cmdline-tools/latest/bin; (yes || true) | $B/sdkmanager emulator platform-tools "system-images;android-34;google_apis;x86_64" >/dev/null
+          echo no | $B/avdmanager create avd -n t -k "system-images;android-34;google_apis;x86_64" -d pixel_7 --force
+          pulseaudio --start --exit-idle-time=-1; pactl load-module module-null-sink sink_name=talk; pactl load-module module-null-sink sink_name=out; pactl set-default-source talk.monitor; pactl set-default-sink out
+          echo "$ANDROID_HOME/platform-tools" >> $GITHUB_PATH; export PATH=$PATH:$ANDROID_HOME/platform-tools
+          nohup $ANDROID_HOME/emulator/emulator -avd t -no-window -no-snapshot -no-boot-anim -gpu swiftshader_indirect -grpc 8554 -no-metrics -memory 2560 -allow-host-audio > results/emulator.log 2>&1 &
+          timeout 300 adb wait-for-device shell 'while [ "$(getprop sys.boot_completed)" != 1 ]; do sleep 2; done'
+          for s in window_animation_scale transition_animation_scale animator_duration_scale; do adb shell settings put global $s 0; done
+          adb install -g apps/mobile/app-test.apk; free -m
+      - name: Record and send
+        run: bash apps/mobile/e2e/instinct-phone/run.sh ${{ matrix.mic }}
+      - if: always()
+        run: adb logcat -d > results/logcat.txt; grep -E "FATAL|MemoraAudio" results/logcat.txt | tail -20; tail -c 5000 results/server.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: "sent-${{ matrix.mic }}", path: results }
+      - name: Wait for the real reply
+        run: |
+          ID=$(sed -n 's/^Subject: MEMORA //p' results/mail/mail.txt)
+          for i in $(seq 200); do
+            git fetch -q origin instinct-phone-reply 2>/dev/null && git show "FETCH_HEAD:$ID.txt" > results/mail/reply.txt 2>/dev/null && break
+            rm -f results/mail/reply.txt; sleep 15
+          done
+          test -s results/mail/reply.txt
+      - name: Bring the reply back
+        run: bash apps/mobile/e2e/instinct-phone/run.sh reply
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: "after-${{ matrix.mic }}", path: results }

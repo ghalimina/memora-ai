@@ -1,0 +1,22 @@
+appId: ai.memora.team4
+---
+- launchApp
+- extendedWaitUntil: { visible: "I have an account", timeout: 90000 }
+- tapOn: "I have an account"
+- extendedWaitUntil: { visible: "Password", timeout: 20000 }
+- tapOn: { text: "Email", index: 1 }
+- inputText: "sara@example.com"
+- tapOn: { text: "Password", index: 1 }
+- inputText: "a-long-password"
+- takeScreenshot: 01-sign-in
+- pressKey: Enter
+- extendedWaitUntil: { visible: "Before your first recording", timeout: 40000 }
+- tapOn: "I agree"
+- extendedWaitUntil: { visible: "No memories yet", timeout: 40000 }
+- tapOn: "Settings"
+- tapOn: "Instinct"
+- extendedWaitUntil: { visible: "I agree that every new recording.*", timeout: 20000 }
+- takeScreenshot: 02-instinct-off
+- tapOn: "I agree that every new recording.*"
+- tapOn: "Turn on"
+- extendedWaitUntil: { visible: "Your key, shown only now", timeout: 30000 }
