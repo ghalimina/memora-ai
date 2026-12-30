@@ -34,9 +34,9 @@ flowchart LR
 | Step | Where | What happens |
 | --- | --- | --- |
 | Record | Phone | One continuous file, in a format that stays readable if the app is killed |
-| Prepare | Phone | Long silences are removed and the file is cut into parts of up to 5 minutes. The original times are kept |
+| Prepare | Phone | Long silences are removed and the file is cut into parts of about 35 seconds. The original times are kept |
 | Upload | Phone to storage | Each user can reach only their own folder |
-| Transcribe | `transcribe` | The text is saved with original times. Then the audio is deleted, the server checks that it is gone, and it records the time |
+| Transcribe | `transcribe` | With `AI_TRANSCRIBE_ORDER=local,cloudflare,groq`, our laptop is first ([speech.ts](../local-ai/speech.ts)). When it is off or busy, Whisper online takes over. The text is saved with original times. Then the audio is deleted, the server checks that it is gone, and it records the time |
 | Analyze | `analyze` | Summary, decisions, tasks and follow-ups, each with the numbers of the sentences behind it |
 | Index | `embed` | Passages are saved for search by meaning and by words |
 
@@ -69,7 +69,7 @@ These checks prove that every statement has a real source. They cannot prove tha
 | --- | --- |
 | Expo and React Native | One codebase, and iOS can be built in the cloud from Windows |
 | Supabase | Sign-in, database, vector search, files and OAuth for MCP in one free project |
-| Three AI providers behind one interface | A free limit or an outage does not stop the app. The order is a setting: `AI_ORDER` |
+| Several AI providers behind one interface | A free limit or an outage does not stop the app. The order is a setting: `AI_ORDER`, and `AI_TRANSCRIBE_ORDER` for speech |
 | Same embedding model (`bge-m3`) on Cloudflare and our PC | Their vectors can share one index. Groq does not offer it, so with Groq alone the search uses words |
 | Suggestions made by database rules | "This task is overdue" cannot be invented |
 | Repeated questions are answered from a saved copy | Saves the free allowance. The copy is deleted when anything in the workspace changes |

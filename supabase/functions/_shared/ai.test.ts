@@ -2,7 +2,7 @@
 import { test, after } from "node:test";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
-import { createAI, AllProvidersFailed, EMBEDDING_DIM } from "./ai.ts";
+import { createAI, AllProvidersFailed, EMBEDDING_DIM, wordsToSegments } from "./ai.ts";
 
 type Reply = { status?: number; body?: unknown; hang?: boolean };
 const seen: { url: string; auth?: string; body: string }[] = [];
@@ -84,6 +84,40 @@ test("speech can have its own order and model", async () => {
   assert.match(seen[0].body, /name="prompt"\r\n\r\nexample/);
   assert.equal(own.providers[0], "cloudflare", "chat keeps its order");
   assert.throws(() => createAI({ AI_TRANSCRIBE_ORDER: "grok" }), /AI_TRANSCRIBE_ORDER: unknown provider/);
+});
+
+test("Cohere hears WAV first, gets sentences from word times, and leaves the rest to Whisper", async () => {
+  const co = { ...env, COHERE_API_BASE: `${base}/co`, COHERE_API_KEY: "co-t", AI_TRANSCRIBE_ORDER: "cohere,cloudflare,groq" };
+  const words = [{ start: 0.5, end: 1, word: "إزاي" }, { start: 1, end: 1.4, word: "أساعدك؟" }, { start: 1.5, end: 2, word: "النت" }, { start: 3, end: 3.5, word: "بيقطع" }];
+  const whisper = { body: { result: { text: "w", segments: [] } } };
+  on(() => ({ body: { text: "إزاي أساعدك؟ النت بيقطع", language: "auto", segments: [], words } }));
+  const a = await createAI(co).transcribe(new Uint8Array([1]), { filename: "audio.wav" });
+  assert.equal(a.provider, "cohere");
+  assert.equal(seen[0].auth, "Bearer co-t");
+  assert.match(seen[0].body, /name="language"\r\n\r\nauto/);
+  assert.equal(a.value.language, undefined, "auto is not a language");
+  assert.deepEqual(a.value.segments, [{ start: 0.5, end: 1.4, text: "إزاي أساعدك؟" }, { start: 1.5, end: 2, text: "النت" }, { start: 3, end: 3.5, text: "بيقطع" }]);
+
+  on(() => whisper);
+  const old = await createAI(co).transcribe(new Uint8Array([1]), { filename: "audio.m4a" });
+  assert.equal(old.provider, "cloudflare");
+  assert.ok(!seen.some((s) => s.url.startsWith("/co/")), "M4A is not sent to Cohere");
+
+  on((u) => u.startsWith("/co/") ? { status: 429 } : whisper);
+  const full = await createAI(co).transcribe(new Uint8Array([1]), { filename: "audio.wav", language: "ar" });
+  assert.deepEqual([full.provider, full.attempts[0].quota], ["cloudflare", true]);
+  assert.match(seen[0].body, /name="language"\r\n\r\nar/);
+
+  on(() => whisper);
+  assert.equal((await createAI({ ...co, AI_TRANSCRIBE_ORDER: "" }).transcribe(new Uint8Array([1]), { filename: "audio.wav" })).provider, "cloudflare", "off unless the order names it");
+});
+
+test("a long speech without pauses is still split, and no word is lost", () => {
+  const words = Array.from({ length: 300 }, (_, i) => ({ start: i, end: i + 1, word: `كلمة${i}` }));
+  const s = wordsToSegments(words);
+  assert.ok(s.length > 5 && s.every((x) => x.text.length < 220));
+  assert.equal(s.map((x) => x.text).join(" "), words.map((w) => w.word).join(" "));
+  assert.deepEqual(wordsToSegments([]), []);
 });
 
 test("broken JSON and cut-off answers are not accepted", async () => {

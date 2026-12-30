@@ -46,7 +46,9 @@ Two more scripts use the same web build. Both need `ffmpeg` and Chrome:
 | `apps/mobile/e2e/record-demo.ts` | A demo video from a sound file, with real models from `local-ai` |
 | `apps/mobile/e2e/store-shots.ts` | Store screenshots in both languages, from a filled demo account |
 
-`local-ai` runs the backup models on a Windows PC with an NVIDIA card: install `local-ai/requirements.txt`, put [Ollama](https://github.com/ollama/ollama/releases) in `.local/ollama`, start `local-ai/start.ps1`, then run `local-ai/setup.ps1` once in another window. It downloads about 6 GB.
+`local-ai/speech.ts` turns speech into text on a Windows laptop without a graphics card. Put `crispasr.exe` and its DLLs (the `windows-x86_64-cpu` file from [CrispASR 0.8.61](https://github.com/CrispStrobe/CrispASR/releases/tag/v0.8.61)) and [`cohere-transcribe-2-q5_k.gguf`](https://huggingface.co/cstr/cohere-transcribe-2.0-GGUF) in `.local/speech`, install the latest Microsoft Visual C++ Redistributable, and run `node local-ai/speech.ts`.
+
+The rest of `local-ai` runs the backup models on a Windows PC with an NVIDIA card: install `local-ai/requirements.txt`, put [Ollama](https://github.com/ollama/ollama/releases) in `.local/ollama`, start `local-ai/start.ps1`, then run `local-ai/setup.ps1` once in another window. It downloads about 6 GB.
 
 ## Set it up
 

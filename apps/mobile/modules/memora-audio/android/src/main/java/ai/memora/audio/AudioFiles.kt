@@ -5,7 +5,6 @@ import android.media.AudioFormat
 import android.media.MediaCodec
 import android.media.MediaExtractor
 import android.media.MediaFormat
-import android.media.MediaMuxer
 import android.net.Uri
 import java.io.File
 import java.io.RandomAccessFile
@@ -148,59 +147,11 @@ private class Cursor(private val chunks: List<List<Double>>) {
   val finished: Boolean get() = chunk >= chunks.size
 }
 
-/** AAC is copied without encoding it again. Anything else becomes 16 kHz mono WAV, which every provider accepts. */
+/** Every part becomes 16 kHz mono WAV, which every provider accepts. Our own speech server takes nothing else. */
 internal fun cutAudio(context: Context, uri: Uri, dir: File, chunks: List<List<Double>>): List<File> {
-  val (extractor, format) = openAudio(context, uri)
-  val isAac = format.getString(MediaFormat.KEY_MIME) == MediaFormat.MIMETYPE_AUDIO_AAC && format.containsKey("csd-0")
-  val files = try {
-    if (isAac) copyAac(extractor, format, dir, chunks) else null
-  } finally {
-    extractor.release()
-  } ?: writeWav(context, uri, dir, chunks)
+  val files = writeWav(context, uri, dir, chunks)
   if (files.any { it == null }) throw UnreadableAudio()
   return files.filterNotNull()
-}
-
-private fun copyAac(extractor: MediaExtractor, format: MediaFormat, dir: File, chunks: List<List<Double>>): List<File?> {
-  val files = arrayOfNulls<File>(chunks.size)
-  val cursor = Cursor(chunks)
-  val frameUs = 1024L * 1_000_000 / format.getInteger(MediaFormat.KEY_SAMPLE_RATE)
-  val buffer = ByteBuffer.allocate(256 * 1024)
-  val info = MediaCodec.BufferInfo()
-  var muxer: MediaMuxer? = null
-  var open = -1
-  var outUs = 0L
-  var lastUs: Long? = null
-  try {
-    while (true) {
-      if (extractor.sampleTrackIndex < 0) break // the end. The time cannot tell: many M4A files start a little below zero
-      val timeUs = extractor.sampleTime
-      val keep = cursor.keeps(maxOf(timeUs, 0L) / 1000.0)
-      if (cursor.finished) break
-      if (keep) {
-        if (open != cursor.chunk) {
-          muxer?.run { stop(); release() }
-          muxer = null
-          open = cursor.chunk
-          val file = File(dir, "$open.m4a")
-          muxer = MediaMuxer(file.path, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4).apply { addTrack(format); start() }
-          files[open] = file
-          outUs = 0
-          lastUs = null
-        }
-        // Frames that follow each other keep their spacing. After a cut, the next one follows directly.
-        lastUs?.let { last -> outUs += (timeUs - last).takeIf { it in 1..(frameUs * 3) } ?: frameUs }
-        lastUs = timeUs
-        info.set(0, extractor.readSampleData(buffer, 0), outUs, MediaCodec.BUFFER_FLAG_KEY_FRAME)
-        muxer!!.writeSampleData(0, buffer, info)
-      }
-      extractor.advance()
-    }
-    muxer?.stop()
-  } finally {
-    muxer?.release()
-  }
-  return files.toList()
 }
 
 private fun writeWav(context: Context, uri: Uri, dir: File, chunks: List<List<Double>>): List<File?> {

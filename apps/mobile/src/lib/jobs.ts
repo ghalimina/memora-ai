@@ -23,6 +23,8 @@ export type Job = {
 };
 
 const KEY = "jobs", WINDOW_MS = 250;
+/** Short parts, because our own computer needs about 20 seconds for each. The database takes up to 200 parts, so very long recordings get longer ones. */
+const PART_MS = 35_000, MOST_PARTS = 110; // a part can end early at a pause, so there can be more
 const WAIT = new Set(["offline", "quota_reached", "ai_unavailable", "busy"]);
 let jobs: Job[] = JSON.parse(localStorage.getItem(KEY) ?? "[]");
 const listeners = new Set<() => void>(), finished = new Set<() => void>();
@@ -153,7 +155,7 @@ async function processJob(id: string) {
     if (!audio) return fail("unreadable_audio");
     const uri = inFolder(id, job().file).uri;
     const { durationMs, levels } = await audio.measure(uri, WINDOW_MS);
-    const { chunks } = planAudio(levels.map((db, i) => ({ t: i * WINDOW_MS, db })), Math.round(durationMs));
+    const { chunks } = planAudio(levels.map((db, i) => ({ t: i * WINDOW_MS, db })), Math.round(durationMs), Math.max(PART_MS, durationMs / MOST_PARTS));
     const files = await audio.cut(uri, new Directory(folder(id), "parts").uri, chunks.map((c) => c.ranges.flatMap((r) => [r.start, r.end])));
     if (!files.length) return fail("unreadable_audio");
     update(id, { durationMs: Math.round(durationMs), parts: files.map((f, i) => ({ ranges: chunks[i].ranges, file: `parts/${f.split("/").pop()}`, uploaded: false, done: false })) });

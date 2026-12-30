@@ -5,9 +5,10 @@
 | Service | Used for | Free limit we plan around | At the limit |
 | --- | --- | --- | --- |
 | Supabase | Sign-in, database, files, server functions | 500 MB database, 1 GB files | We delete old demo data |
-| Cloudflare Workers AI | Speech to text, notes, answers, search | 10,000 neurons a day, reset at 2 AM Cairo | Groq takes over |
+| Our own laptop | Speech to text, with an open model | None. It must be on and online, and needs about 20 seconds for 35 seconds of speech | Cloudflare takes over |
+| Cloudflare Workers AI | Backup speech to text, notes, answers, search | 10,000 neurons a day, reset at 2 AM Cairo | Groq takes over |
 | Groq | Backup for speech and answers | 100 requests and 2 hours of audio a day | Our PC takes over if it is on, otherwise the job waits |
-| Our own PC | Second backup, with open models | None | |
+| Our own PC with a graphics card | Optional backup for everything, with open models | None | |
 | Cloudflare Pages | Consent page, privacy, terms | Free plan, on a free `pages.dev` address | |
 | Expo EAS | Android builds | 15 builds a month | We build on our own computer |
 | Codemagic | iOS builds | 250 Mac minutes a month, personal account | Builds stop until next month |
@@ -28,6 +29,10 @@ Estimated for Cloudflare alone, before real measurements:
 
 That is roughly 2.5 hours of audio and 50 questions a day. By default, each user can process 60 minutes of audio and ask 40 questions a day (`MAX_AUDIO_SECONDS_PER_DAY`, `MAX_QUESTIONS_PER_DAY`).
 
+## Uploads
+
+The phone sends uncompressed audio (WAV), because the speech program on our laptop reads it directly. One hour is about 115 MB. It is deleted after transcription, but audio kept with "Keep audio" fills the 1 GB of storage in about 9 hours of speech.
+
 ## What keeps usage low
 
 - Silence is removed on the phone before anything is sent.
@@ -45,7 +50,8 @@ The app is our own code. It uses open-source packages, listed in `package.json` 
 
 | Model | Used for | Licence |
 | --- | --- | --- |
-| [Whisper large-v3-turbo](https://huggingface.co/openai/whisper-large-v3-turbo) | Speech to text | MIT |
+| [Cohere Transcribe 2.0](https://huggingface.co/CohereLabs/cohere-transcribe-2.0) (compressed: [Q5_K](https://huggingface.co/cstr/cohere-transcribe-2.0-GGUF), run by [CrispASR](https://github.com/CrispStrobe/CrispASR), MIT) | Speech to text on our laptop | Apache 2.0 |
+| [Whisper large-v3-turbo](https://huggingface.co/openai/whisper-large-v3-turbo) | Backup speech to text | MIT |
 | [Gemma 4](https://huggingface.co/google/gemma-4-26B-A4B-it) (26B on Cloudflare, E2B on our PC) | Notes and answers | Apache 2.0 |
 | [gpt-oss-120b](https://huggingface.co/openai/gpt-oss-120b) | Notes and answers on Groq | Apache 2.0 |
 | [bge-m3](https://huggingface.co/BAAI/bge-m3) | Search by meaning | MIT |

@@ -1,8 +1,8 @@
-// One interface over three free AI providers: Cloudflare, then Groq, then our own PC.
+// One interface over free AI providers: Cloudflare, then Groq, then our own PC. Cohere only turns speech into text.
 // Only fetch and web APIs are used, so it runs in Supabase Edge Functions (Deno) and in Node.
 
 export type Env = Record<string, string | undefined>;
-export type ProviderName = "cloudflare" | "groq" | "local";
+export type ProviderName = "cohere" | "cloudflare" | "groq" | "local";
 export type Segment = { start: number; end: number; text: string };
 export type Transcript = { text: string; segments: Segment[]; language?: string };
 export type Message = { role: "system" | "user" | "assistant"; content: string };
@@ -17,6 +17,9 @@ export const EMBEDDING_DIM = 1024;
 /** Groq's free plan allows 8K tokens a minute, prompt and answer together. */
 const GROQ_MAX_TOKENS = 7500;
 const GROQ_MAX_FILE_BYTES = 25 * 1024 * 1024;
+const COHERE_MAX_FILE_BYTES = 25 * 1024 * 1024;
+/** Cohere refuses M4A, which older versions of the app still send. */
+const COHERE_TYPES: Record<string, string> = { wav: "audio/wav", mp3: "audio/mpeg", flac: "audio/flac", ogg: "audio/ogg" };
 
 export class ProviderError extends Error {
   quota: boolean;
@@ -126,6 +129,42 @@ function openAiTranscribe(url: string, token: string, model: string) {
   };
 }
 
+type Word = { start: number; end: number; word: string };
+/** Cohere times each word but gives no sentences. A new one starts at a clear pause, after a full stop, or when it gets long. */
+export function wordsToSegments(words: Word[]): Segment[] {
+  const out: Segment[] = [];
+  for (const w of words) {
+    const text = String(w.word ?? "").trim(), cur = out.at(-1);
+    if (!text) continue;
+    const pause = cur ? w.start - cur.end : 0;
+    if (!cur || pause >= 0.7 || /[.!?؟]$/.test(cur.text) || (pause >= 0.3 && cur.text.length >= 60) || cur.text.length >= 200) out.push({ start: w.start, end: w.end, text });
+    else { cur.text += ` ${text}`; cur.end = w.end; }
+  }
+  return out;
+}
+
+function cohere(env: Env): Provider | null {
+  const token = env.COHERE_API_KEY;
+  if (!token) return null;
+  const base = env.COHERE_API_BASE ?? "https://api.cohere.com/v2";
+  return {
+    name: "cohere",
+    transcribe: async (audio, o, signal) => {
+      const type = COHERE_TYPES[o.filename?.split(".").pop()?.toLowerCase() ?? ""];
+      if (!type) throw new ProviderError("file type not supported");
+      if (audio.length > COHERE_MAX_FILE_BYTES) throw new ProviderError("file over 25 MB");
+      const form = new FormData();
+      form.set("model", env.COHERE_TRANSCRIBE_MODEL ?? "cohere-transcribe-2.0");
+      form.set("language", o.language ?? "auto");
+      form.set("response_format", "verbose_json");
+      form.append("timestamp_granularities[]", "word");
+      form.set("file", new Blob([audio as BlobPart], { type }), o.filename);
+      const r = await request(`${base}/audio/transcriptions`, { method: "POST", headers: { authorization: `Bearer ${token}` }, body: form, signal });
+      return { ...parseTranscript(r), segments: wordsToSegments(r.words ?? []) };
+    },
+  };
+}
+
 function cloudflare(env: Env): Provider | null {
   const id = env.CLOUDFLARE_ACCOUNT_ID, token = env.CLOUDFLARE_API_TOKEN;
   if (!id || !token) return null;
@@ -175,7 +214,7 @@ function local(env: Env): Provider | null {
   };
 }
 
-const FACTORIES: Record<ProviderName, (env: Env) => Provider | null> = { cloudflare, groq, local };
+const FACTORIES: Record<ProviderName, (env: Env) => Provider | null> = { cohere, cloudflare, groq, local };
 
 /** `budgetMs` covers all attempts together. Supabase stops a free function after 150 s. */
 export function createAI(env: Env, { budgetMs = 135_000, cloudTimeoutMs = 45_000 } = {}) {
@@ -191,11 +230,12 @@ export function createAI(env: Env, { budgetMs = 135_000, cloudTimeoutMs = 45_000
   async function run<T>(task: "transcribe" | "chat" | "embed", call: (p: Provider, s: AbortSignal) => Promise<T> | undefined, timeoutMs = cloudTimeoutMs): Promise<Result<T>> {
     const attempts: Attempt[] = [];
     const deadline = Date.now() + budgetMs;
-    for (const p of task === "transcribe" ? listeners : providers) {
-      if (!p[task]) continue;
+    const able = (task === "transcribe" ? listeners : providers).filter((p) => p[task]);
+    for (const [i, p] of able.entries()) {
       const left = deadline - Date.now();
       if (left < 1000) break;
-      const ms = p.name === "local" ? left : Math.min(left, timeoutMs);
+      // Our own computer is slower and gets all the time there is, but the next provider must still have its turn.
+      const ms = p.name === "local" ? (i < able.length - 1 ? Math.max(1000, left - timeoutMs) : left) : Math.min(left, timeoutMs);
       try {
         return { value: (await call(p, AbortSignal.timeout(ms)))!, provider: p.name, attempts };
       } catch (e) {

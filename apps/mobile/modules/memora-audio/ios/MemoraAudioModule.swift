@@ -39,32 +39,56 @@ public class MemoraAudioModule: Module {
     AsyncFunction("cut") { (uri: URL, outputDir: URL, chunks: [[Double]]) -> [String] in
       let input = try self.open(uri)
       let format = input.processingFormat
+      // 16 kHz mono WAV, which every provider accepts. Our own speech server takes nothing else.
       let settings: [String: Any] = [
-        AVFormatIDKey: kAudioFormatMPEG4AAC,
-        AVSampleRateKey: format.sampleRate,
-        AVNumberOfChannelsKey: format.channelCount,
-        AVEncoderAudioQualityKey: AVAudioQuality.medium.rawValue
+        AVFormatIDKey: kAudioFormatLinearPCM,
+        AVSampleRateKey: 16_000,
+        AVNumberOfChannelsKey: 1,
+        AVLinearPCMBitDepthKey: 16,
+        AVLinearPCMIsFloatKey: false,
+        AVLinearPCMIsBigEndianKey: false,
+        AVLinearPCMIsNonInterleaved: false
       ]
       guard let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 32768) else { throw UnreadableAudio() }
       try FileManager.default.createDirectory(at: outputDir, withIntermediateDirectories: true)
       var results: [String] = []
       for (index, times) in chunks.enumerated() {
-        let url = outputDir.appendingPathComponent("\(index).m4a")
+        let url = outputDir.appendingPathComponent("\(index).wav")
         try? FileManager.default.removeItem(at: url)
         // The file is completed when `output` is released, at the end of each turn of the loop.
-        let output = try AVAudioFile(forWriting: url, settings: settings, commonFormat: format.commonFormat, interleaved: format.isInterleaved)
+        let output = try AVAudioFile(forWriting: url, settings: settings, commonFormat: .pcmFormatFloat32, interleaved: false)
+        guard let converter = AVAudioConverter(from: format, to: output.processingFormat) else { throw UnreadableAudio() }
+        converter.downmix = true
         for i in stride(from: 0, to: times.count - 1, by: 2) {
           let end = min(input.length, AVAudioFramePosition(times[i + 1] / 1000 * format.sampleRate))
           input.framePosition = min(input.length, AVAudioFramePosition(times[i] / 1000 * format.sampleRate))
           while input.framePosition < end {
             try input.read(into: buffer, frameCount: AVAudioFrameCount(min(32768, end - input.framePosition)))
             if buffer.frameLength == 0 { break }
-            try output.write(from: buffer)
+            try self.convert(buffer, with: converter, to: output)
           }
         }
+        try self.convert(nil, with: converter, to: output)
         results.append(url.absoluteString)
       }
       return results
+    }
+  }
+
+  /** Writes one block in the output's format. `nil` means the end, and writes what the converter still holds. */
+  private func convert(_ block: AVAudioPCMBuffer?, with converter: AVAudioConverter, to output: AVAudioFile) throws {
+    guard let converted = AVAudioPCMBuffer(pcmFormat: output.processingFormat, frameCapacity: 32768) else { throw UnreadableAudio() }
+    nonisolated(unsafe) var given = false // the converter calls the block below on this thread, before it returns
+    while true {
+      let result = converter.convert(to: converted, error: nil) { _, status in
+        guard let block else { status.pointee = .endOfStream; return nil }
+        status.pointee = given ? .noDataNow : .haveData
+        defer { given = true }
+        return given ? nil : block
+      }
+      if result == .error { throw UnreadableAudio() }
+      if converted.frameLength > 0 { try output.write(from: converted) }
+      if result != .haveData { return }
     }
   }
 
