@@ -69,6 +69,8 @@ jobs:
           B=$ANDROID_HOME/cmdline-tools/latest/bin; (yes || true) | $B/sdkmanager emulator platform-tools "system-images;android-34;google_apis;x86_64" >/dev/null
           export ANDROID_AVD_HOME=$HOME/.android/avd; mkdir -p $ANDROID_AVD_HOME; ls -l /dev/kvm
           echo no | $B/avdmanager create avd -n t -k "system-images;android-34;google_apis;x86_64" -d pixel_7 --force
+          sed -i '/disk.dataPartition.size/d' $ANDROID_AVD_HOME/t.avd/config.ini; echo "disk.dataPartition.size=3G" >> $ANDROID_AVD_HOME/t.avd/config.ini
+          sudo rm -rf /usr/share/dotnet /usr/local/.ghcup /opt/ghc /opt/hostedtoolcache/CodeQL $ANDROID_HOME/ndk /usr/share/swift; df -h / # this computer is thrown away after the run
           pulseaudio --start --exit-idle-time=-1; pactl load-module module-null-sink sink_name=talk; pactl load-module module-null-sink sink_name=out; pactl set-default-source talk.monitor; pactl set-default-sink out
           echo "$ANDROID_HOME/platform-tools" >> $GITHUB_PATH; export PATH=$PATH:$ANDROID_HOME/platform-tools
           nohup $ANDROID_HOME/emulator/emulator -avd t -no-window -no-snapshot -no-boot-anim -gpu swiftshader_indirect -grpc 8554 -no-metrics -memory 2560 -allow-host-audio > results/emulator.log 2>&1 &
