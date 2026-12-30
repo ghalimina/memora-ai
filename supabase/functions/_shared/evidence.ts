@@ -14,7 +14,7 @@ const MAX_SOURCES = 6;
 /** Sentences Whisper is known to invent during silence or music. They are dropped only when they are the whole segment. */
 const WHISPER_INVENTIONS = [
   /^ترجمة نانسي (قنقر|عجرم)$/, /^(لا تنسوا )?(ال)?اشتر(اك|كوا)( في| فى)? ?(القناة|القناه)( .*)?$/, /^شكرا (لكم )?(على|علي) المشاهدة$/, /^شكرا للمشاهدة$/,
-  /^(ترجمة|subtitles?) (by|بواسطة) .+$/, /^thanks? (you )?for watching$/, /^please subscribe.*$/, /^www\..+$/, /^\[?(موسيقى|music)\]?$/,
+  /^(ترجمة|subtitles?) (by|بواسطة) .+$/, /^thanks? (you )?for watching$/, /^please subscribe.*$/, /^www\..+$/, /^\[?(موسيقى|music)\]?$/, /^(ال)?مترجم للقنا[ةه]$/,
 ];
 
 export function isInvention(text: string): boolean {

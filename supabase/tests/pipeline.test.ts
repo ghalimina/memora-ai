@@ -234,7 +234,7 @@ test("small helpers", () => {
   for (const x of ["who won football", "what is the project budget", "ميزانية المشروع كام", "وقت الاجتماع الجاي امتى"]) assert.ok(!isFollowUp(x), x);
   assert.deepEqual(estimateSegments("", 10), []);
   assert.equal(estimateSegments("كلمة ".repeat(300), 60).map((s) => s.text).join(" "), "كلمة ".repeat(300).trim());
-  assert.ok(isInvention("ترجمة نانسي قنقر.") && isInvention("اشتركوا في القناة") && isInvention("Thanks for watching!"));
+  assert.ok(isInvention("ترجمة نانسي قنقر.") && isInvention("اشتركوا في القناة") && isInvention("Thanks for watching!") && isInvention("المترجم للقناة"));
   assert.ok(!isInvention("شكرا يا أحمد") && !isInvention("هنشترك في القناة دي مع العميل"));
   assert.match(calendar("2026-12-29T23:30:00Z", "Africa/Cairo"), /^2026-12-30 Wednesday الأربعاء \(day/);
   assert.deepEqual(intents("إيه المهام المطلوبة؟").tasks, true);
