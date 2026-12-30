@@ -6,4 +6,4 @@ adb shell am start -n ai.memora.keyboardmic/ai.memora.audio.TestActivity
 for i in $(seq 1 60); do adb logcat -d -s KBMIC:I MemoraAudio:W | grep -q DONE && break; sleep 5; done
 adb exec-out screencap -p > results/screen.png
 adb logcat -d -s KBMIC:I MemoraAudio:W | tee results/result.txt
-adb logcat -d | grep -iE "recogni|speech|s3|soda" | tail -300 > results/engine.txt || true
+adb logcat -d | grep -iE "recogni|speech|s3|soda" | grep -v BaseS3Header | tail -600 > results/engine.txt || true
