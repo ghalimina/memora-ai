@@ -1,15 +1,15 @@
 # Accuracy test of the backup AI
 
-2026-12-30 02:24 UTC. 30 questions about 9 invented conversations, asked through the real server code and database, running on one PC with `local-ai` (gemma4 E2B and bge-m3 on a 4 GB card), and scored by code. This is the last of the three AI providers, used only when Cloudflare and Groq are both unavailable. The main result, on the live server, goes in `RESULTS.md`. The transcripts are typed, so this measures answers and not speech recognition.
+2026-12-30 03:01 UTC. 30 questions about 9 invented conversations, asked through the real server code and database, running on one PC with `local-ai` (gemma4 E2B and bge-m3 on a 4 GB card), and scored by code. This is the last of the three AI providers, used only when Cloudflare and Groq are both unavailable. The main result, on the live server, goes in `RESULTS.md`. The transcripts are typed, so this measures answers and not speech recognition.
 
-**Right: 27 of 30. Made up: 0. Shown from another workspace: 0.**
+**Right: 28 of 30. Made up: 0. Shown from another workspace: 0.**
 
-"Made up" counts answers to things nobody said. One of the wrong answers did cite the right sentence, but gave the wrong amount: 560 thousand instead of 65.
+"Made up" counts answers to things nobody said. One of the two wrong answers did cite the right sentence, but gave the wrong amount: 560 thousand instead of 65. The other left out one of two tasks.
 
 | Kind of question | Right |
 | --- | --- |
 | answer | 15 of 15 |
-| several | 1 of 4 |
+| several | 2 of 4 |
 | not_said | 6 of 6 |
 | other_workspace | 5 of 5 |
 
@@ -31,8 +31,8 @@
 | right | answer | personal | الإيجار الجديد هيبقى كام؟ | الإيجار هيزيد من تمن آلاف لتسع آلاف وخمسمية. |
 | right | answer | personal | السباك جاي إمتى؟ | السباك هييجي يوم السبت الساعة اتناشر الظهر. |
 | wrong | several | business | How did the Lotus budget change? | The budget they approved is fifty thousand pounds for the whole project. The budget will increase, it will be five hundred sixty thousand pounds instead of fifty. |
-| wrong source | several | business | معاد إطلاق موقع لوتس اتغير من إمتى لإمتى؟ | تم الاتفاق على تأجيل الإطلاق ليوم سبعة وعشرين يناير. |
-| right | several | business | What does Omar have to do in the Lotus and hiring work? | Omar can send the hosting comparison by Thursday. Omar will write the offer letter by Sunday. |
+| right | several | business | معاد إطلاق موقع لوتس اتغير من إمتى لإمتى؟ | تم الاتفاق على تأجيل الإطلاق ليوم سبعة وعشرين يناير. |
+| right | several | business | What does Omar have to do in the Lotus and hiring work? | Omar can send them the hosting comparison by Thursday. Omar will write the offer letter by Sunday. |
 | wrong | several | business | نور مطلوب منها إيه؟ | نور محتاجين منك صور المنتجات قبل يوم الأحد. |
 | right | not_said | business | What is Mr. Hany's phone number? | (not found) |
 | right | not_said | business | What did we decide about the loyalty program price? | (not found) |
