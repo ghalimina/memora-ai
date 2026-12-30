@@ -108,11 +108,22 @@ private fun hear(main: Handler, engine: SpeechRecognizer, bytes: ByteArray, lang
   try {
     onMain(main) {
       engine.setRecognitionListener(object : RecognitionListener {
-        private var soFar: String? = null
+        private var before = "" // what was said before the last pause
+        private var now = ""
+        private val soFar get() = "$before $now".trim().ifEmpty { null }
         private fun text(results: Bundle?) = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()?.trim()?.ifEmpty { null }
         // Google's engine often leaves the last message empty and sends the words only in the ones before it.
-        override fun onResults(results: Bundle?) { done.complete(text(results) ?: soFar) }
-        override fun onPartialResults(partialResults: Bundle?) { text(partialResults)?.let { soFar = it } }
+        override fun onResults(results: Bundle?) {
+          text(results)?.let(::take)
+          done.complete(soFar)
+        }
+        override fun onPartialResults(partialResults: Bundle?) { text(partialResults)?.let(::take) }
+        /** After a pause the engine starts again from nothing, so a text that is much shorter and begins otherwise is a new part. */
+        private fun take(text: String) {
+          val start = text.substringBefore(' ')
+          if (text.length * 2 < now.length && !now.startsWith(start)) before = "$before $now".trim()
+          now = text
+        }
         override fun onError(error: Int) {
           if (error == SpeechRecognizer.ERROR_NO_MATCH || error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT) done.complete(soFar)
           else done.completeExceptionally(IOException("speech engine error $error"))
