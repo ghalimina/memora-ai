@@ -1,0 +1,26 @@
+# Compares the big and small open speech models. Runs only on this test branch.
+name: phone-model
+on: { push: { branches: [phone-model-test] } }
+permissions: { contents: read }
+jobs:
+  try:
+    strategy: { fail-fast: false, matrix: { include: [{ os: ubuntu-latest, pkg: linux-x86_64 }, { os: ubuntu-24.04-arm, pkg: linux-arm64 }] } }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          sudo apt-get update -qq; sudo apt-get install -y -qq ffmpeg libopenblas0 libgomp1 >/dev/null; nproc; lscpu | grep "Model name"; free -m | head -2
+          mkdir -p /tmp/m && cd /tmp/m
+          curl -fsSL https://github.com/CrispStrobe/CrispASR/releases/download/v0.8.61/crispasr-${{ matrix.pkg }}.tar.gz | tar xz
+          H=https://huggingface.co/cstr
+          curl -fsSLO $H/cohere-transcribe-2.0-nano-GGUF/resolve/main/cohere-transcribe-2-nano-q5_k.gguf &
+          curl -fsSLO $H/cohere-transcribe-2.0-nano-GGUF/resolve/main/cohere-transcribe-2-nano-q8_0.gguf &
+          curl -fsSLO $H/cohere-transcribe-2.0-GGUF/resolve/main/cohere-transcribe-2-q5_k.gguf & wait; ls -l
+          X=$(find $PWD -name crispasr -type f | head -1); export LD_LIBRARY_PATH=$(dirname $X):$(dirname $X)/../lib
+          cd $GITHUB_WORKSPACE/evals/phone-model
+          for f in launch-ar mixed; do ffmpeg -v error -y -i $f.m4a -ar 16000 -ac 1 /tmp/m/$f.wav; done
+          for m in nano-q5_k nano-q8_0 q5_k; do for f in launch-ar mixed; do
+            echo "=== $m $f"; /usr/bin/time -f "%es %MKB" -o /tmp/m/time $X -m /tmp/m/cohere-transcribe-2-$m.gguf -f /tmp/m/$f.wav -l auto -t 4 -nt > /tmp/m/out.txt 2> /tmp/m/err.txt || tail -20 /tmp/m/err.txt
+            cat /tmp/m/time; node score.mjs $f.txt /tmp/m/out.txt; cat /tmp/m/out.txt
+          done; done

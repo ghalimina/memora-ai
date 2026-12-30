@@ -1,0 +1,3 @@
+الـ design review هيبقى يوم الاثنين الساعة حداشر.
+تمام، وأنا محتاج الـ feedback قبل الـ meeting.
+قررنا نستخدم الـ dark theme في الـ mobile app.
