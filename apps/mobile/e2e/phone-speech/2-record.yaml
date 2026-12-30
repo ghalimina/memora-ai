@@ -1,0 +1,6 @@
+appId: ai.memora.team4
+---
+- tapOn: "Record"
+- tapOn: "Everyone here knows.*"
+- tapOn: "Start recording"
+- extendedWaitUntil: { visible: "Finish", timeout: 60000 }

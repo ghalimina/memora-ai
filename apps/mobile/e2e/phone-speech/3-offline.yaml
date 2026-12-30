@@ -1,0 +1,7 @@
+appId: ai.memora.team4
+---
+- tapOn: "Finish"
+- extendedWaitUntil: { visible: "Turning speech into text.*", timeout: 60000, optional: true }
+- takeScreenshot: 05-writing-offline
+- extendedWaitUntil: { visible: "Waiting for.*", timeout: 600000 }
+- takeScreenshot: 06-written-offline

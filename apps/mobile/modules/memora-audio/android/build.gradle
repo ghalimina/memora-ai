@@ -12,7 +12,11 @@ android {
     versionCode 1
     versionName "1.0.0"
     consumerProguardFiles 'consumer-rules.pro'
+    externalNativeBuild { cmake { arguments '-DANDROID_STL=c++_shared', '-DCMAKE_BUILD_TYPE=Release', '-DANDROID_SUPPORT_FLEXIBLE_PAGE_SIZES=ON'; targets 'memora_speech' } }
+    // The speech model needs a 64-bit phone. x86_64 is for emulators
+    ndk { abiFilters(*['arm64-v8a', 'x86_64'].findAll { abi -> (project.findProperty('reactNativeArchitectures') ?: 'arm64-v8a').split(',').contains(abi) }) }
   }
+  externalNativeBuild { cmake { path '../speech/CMakeLists.txt'; version '3.22.1' } }
   sourceSets { main { assets.srcDirs += ['../ios/model'] } } // one model file for both phones
 }
 

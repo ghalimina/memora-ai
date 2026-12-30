@@ -1,0 +1,84 @@
+# The app writes the text itself on a virtual Android phone, without internet. Start it by hand, or push to phone-speech-test.
+name: phone-speech
+on: { workflow_dispatch: , push: { branches: [phone-speech-test] } }
+permissions: { contents: read }
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    defaults: { run: { working-directory: apps/mobile } }
+    steps:
+      - uses: actions/checkout@v4
+      - id: apk
+        uses: actions/cache@v4
+        with: { path: apps/mobile/app-test.apk, key: "apk-${{ hashFiles('apps/mobile/src/**', 'apps/mobile/modules/**', 'supabase/functions/_shared/*.ts', 'apps/mobile/package-lock.json', 'apps/mobile/app.config.ts', 'content/**') }}" }
+      - if: steps.apk.outputs.cache-hit != 'true'
+        uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - if: steps.apk.outputs.cache-hit != 'true'
+        uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 17 }
+      - if: steps.apk.outputs.cache-hit != 'true'
+        name: Build the app for the test server on this computer
+        env: { CI: "1", NODE_ENV: production, EXPO_NO_TELEMETRY: "1" }
+        run: |
+          (yes || true) | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager "platforms;android-37.0" "build-tools;37.0.0" "cmake;3.22.1" "ndk;27.1.12297006" >/dev/null
+          printf 'EXPO_PUBLIC_SUPABASE_URL=http://10.0.2.2:54999\nEXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY=sb_publishable_local\nEXPO_PUBLIC_SUPPORT_EMAIL=help@example.com\n' > .env
+          npm ci --include=dev --no-audit --no-fund
+          npx expo prebuild --platform android --no-install
+          # Only this test build may use plain http
+          sed -i 's/<application /<application android:usesCleartextTraffic="true" /' android/app/src/main/AndroidManifest.xml
+          grep -q usesCleartextTraffic android/app/src/main/AndroidManifest.xml
+          (cd android && ./gradlew :app:assembleRelease -PreactNativeArchitectures=x86_64 --console=plain)
+          cp android/app/build/outputs/apk/release/*.apk app-test.apk; ls -l app-test.apk; unzip -l app-test.apk | grep memora_speech
+  phone:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env: { MAESTRO_DRIVER_STARTUP_TIMEOUT: "240000", MAESTRO_CLI_NO_ANALYTICS: "1" }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache/restore@v4
+        with: { path: apps/mobile/app-test.apk, fail-on-cache-miss: true, key: "apk-${{ hashFiles('apps/mobile/src/**', 'apps/mobile/modules/**', 'supabase/functions/_shared/*.ts', 'apps/mobile/package-lock.json', 'apps/mobile/app.config.ts', 'content/**') }}" }
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - name: Tools
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq pulseaudio pulseaudio-utils ffmpeg >/dev/null
+          npm install --no-audit --no-fund &
+          (curl -fsSL https://get.maestro.mobile.dev | bash >/dev/null) & 
+          (mkdir -p /tmp/grpc && cp apps/mobile/e2e/phone-speech/inject.mjs /tmp/grpc && cd /tmp/grpc && npm init -y >/dev/null && npm i --no-audit --no-fund @grpc/grpc-js @grpc/proto-loader) &
+          wait; echo "$HOME/.maestro/bin" >> $GITHUB_PATH
+          curl -fsSL https://github.com/PostgREST/postgrest/releases/download/v13.0.7/postgrest-v13.0.7-linux-static-x86-64.tar.xz | tar xJ -C /tmp
+          ffmpeg -v error -y -i apps/mobile/e2e/phone-speech/talk.m4a -ar 16000 -ac 1 /tmp/talk.wav; ffmpeg -v error -y -i /tmp/talk.wav -f s16le /tmp/talk.pcm
+      - name: Start the servers
+        run: |
+          mkdir -p results
+          POSTGREST=/tmp/postgrest nohup node apps/mobile/e2e/phone-speech/server.ts > results/server.log 2>&1 &
+          for i in $(seq 40); do grep -q ready results/server.log && break; sleep 2; done
+          grep ready results/server.log || { cat results/*.log; exit 1; }
+      - name: Start the phone
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules && sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+          B=$ANDROID_HOME/cmdline-tools/latest/bin; (yes || true) | $B/sdkmanager emulator platform-tools "system-images;android-34;google_apis;x86_64" >/dev/null
+          export ANDROID_AVD_HOME=$HOME/.android/avd; mkdir -p $ANDROID_AVD_HOME; ls -l /dev/kvm
+          echo no | $B/avdmanager create avd -n t -k "system-images;android-34;google_apis;x86_64" -d pixel_7 --force
+          sed -i '/disk.dataPartition.size/d' $ANDROID_AVD_HOME/t.avd/config.ini; echo "disk.dataPartition.size=5G" >> $ANDROID_AVD_HOME/t.avd/config.ini
+          sudo rm -rf /usr/share/dotnet /usr/local/.ghcup /opt/ghc /opt/hostedtoolcache/CodeQL $ANDROID_HOME/ndk /usr/share/swift; df -h / # this computer is thrown away after the run
+          pulseaudio --start --exit-idle-time=-1; pactl load-module module-null-sink sink_name=talk; pactl load-module module-null-sink sink_name=out; pactl set-default-source talk.monitor; pactl set-default-sink out
+          echo "$ANDROID_HOME/platform-tools" >> $GITHUB_PATH; export PATH=$PATH:$ANDROID_HOME/platform-tools
+          nohup $ANDROID_HOME/emulator/emulator -avd t -no-window -no-snapshot -no-boot-anim -gpu swiftshader_indirect -grpc 8554 -no-metrics -memory 4096 -allow-host-audio > results/emulator.log 2>&1 &
+          E=$!; for i in $(seq 80); do
+            kill -0 $E 2>/dev/null || { echo "the emulator stopped"; tail -60 results/emulator.log; exit 1; }
+            [ "$(timeout 10 adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ] && break; sleep 4
+          done
+          adb devices; [ "$(timeout 10 adb shell getprop sys.boot_completed | tr -d '\r')" = 1 ] || { tail -60 results/emulator.log; free -m; exit 1; }
+          for s in window_animation_scale transition_animation_scale animator_duration_scale; do adb shell settings put global $s 0; done
+          adb install -g apps/mobile/app-test.apk; free -m
+      - name: Download the model, record, and write the text offline
+        run: bash apps/mobile/e2e/phone-speech/run.sh
+      - if: always()
+        run: timeout 30 adb logcat -d > results/logcat.txt; grep -E "FATAL|MemoraAudio" results/logcat.txt | tail -20; tail -c 5000 results/server.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: phone-speech, path: results }

@@ -7,10 +7,12 @@ import audio from "@audio";
 import { POLICY_VERSION } from "../../../../content/legal.mjs";
 import { planAudio, type Range } from "../../../../supabase/functions/_shared/silence.ts";
 import { groupVoices } from "../../../../supabase/functions/_shared/speakers.ts";
+import type { Segment } from "../../../../supabase/functions/_shared/words.ts";
+import { hearOnPhone, phoneCanHear, restPhone } from "./phone-model";
 import { callFunction, errorCode, supabase, SUPABASE_KEY, SUPABASE_URL } from "./supabase";
 
 export type Step = "prepare" | "upload" | "transcribe" | "speakers" | "analyze" | "embed";
-type Part = { ranges: Range[]; file: string; uploaded: boolean; done: boolean };
+type Part = { ranges: Range[]; file: string; uploaded: boolean; done: boolean; /** Written by this phone. */ heard?: Segment[] };
 export type Job = {
   id: string; userId: string; workspaceId: string; file: string; source: "recording" | "upload"; title: string;
   startedAt: string; timeZone: string; keepAudio: boolean; language: "ar" | "en" | null;
@@ -20,6 +22,8 @@ export type Job = {
   durationMs?: number; parts?: Part[];
   /** Telling speakers apart was tried. It is tried once, so a phone that cannot do it still gets its notes. */
   voices?: boolean;
+  /** Times this phone started writing a part and did not finish it. After two, for example when the system closed the app, the server does the rest. */
+  phoneTries?: number;
 };
 
 const KEY = "jobs", WINDOW_MS = 250;
@@ -161,6 +165,8 @@ async function processJob(id: string) {
     update(id, { durationMs: Math.round(durationMs), parts: files.map((f, i) => ({ ranges: chunks[i].ranges, file: `parts/${f.split("/").pop()}`, uploaded: false, done: false })) });
   }
 
+  if (phoneCanHear()) await hearParts(id);
+
   update(id, { step: "upload" });
   const j = job(), parts = j.parts!;
   const path = (i: number) => `${j.userId}/${id}/${i}.${parts[i].file.split(".").pop()}`;
@@ -173,7 +179,8 @@ async function processJob(id: string) {
     { onConflict: "session_id,chunk_index", ignoreDuplicates: true }));
 
   for (let i = 0; i < parts.length; i++) {
-    if (job().parts![i].uploaded) continue;
+    const p = job().parts![i];
+    if (p.uploaded || (p.heard && !j.keepAudio)) continue; // the text is enough, so this audio never leaves the phone
     await upload(inFolder(id, parts[i].file), path(i));
     setPart(i, { uploaded: true });
   }
@@ -182,7 +189,7 @@ async function processJob(id: string) {
   const todo = parts.map((_, i) => i).filter((i) => !job().parts![i].done);
   await Promise.all([0, 1].map(async () => {
     for (let i; (i = todo.shift()) !== undefined;) {
-      const r = await callFunction<{ state: "done" | "busy" }>("transcribe", { session_id: id, chunk_index: i });
+      const r = await callFunction<{ state: "done" | "busy" }>("transcribe", { session_id: id, chunk_index: i, segments: job().parts![i].heard });
       if (r.state === "busy") return fail("busy");
       setPart(i, { done: true });
     }
@@ -195,6 +202,25 @@ async function processJob(id: string) {
   update(id, { step: "embed" });
   await callFunction("embed", { session_id: id });
   forget(id); // the text is saved, so the phone's copy goes too
+}
+
+/** Before anything is sent, so it also works without internet. Whatever this phone cannot do is left for the server. */
+async function hearParts(id: string) {
+  const j = () => find(id) ?? fail("not_found");
+  update(id, { step: "transcribe" });
+  try {
+    for (let i = 0; i < j().parts!.length; i++) {
+      const p = j().parts![i], tries = j().phoneTries ?? 0;
+      if (p.heard || p.uploaded || p.done) continue;
+      if (tries >= 2) return;
+      update(id, { phoneTries: tries + 1 }); // saved before the work, because running out of memory closes the app without an error
+      const heard = await hearOnPhone(inFolder(id, p.file).uri, j().language);
+      update(id, { phoneTries: 0, parts: j().parts!.map((x, k) => (k === i ? { ...x, heard } : x)) });
+    }
+  } catch (e) {
+    if (!find(id)) throw e; // deleted while it was running
+    update(id, { phoneTries: 2 });
+  } finally { void restPhone(); }
 }
 
 const MIN_VOICE_MS = 600; // a shorter "yes" does not carry enough of a voice

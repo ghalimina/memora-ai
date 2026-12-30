@@ -10,6 +10,8 @@ import java.io.File
 
 class UnreadableAudio(cause: Throwable? = null) : CodedException("unreadable_audio", "This audio file cannot be read", cause)
 
+class SpeechFailed(why: String, cause: Throwable? = null) : CodedException("speech_failed", why, cause)
+
 class MemoraAudioModule : Module() {
   private val context: Context
     get() = appContext.reactContext ?: throw Exceptions.ReactContextLost()
@@ -32,6 +34,16 @@ class MemoraAudioModule : Module() {
       dir.mkdirs()
       readable { cutAudio(context, uri, dir, chunks) }.map { Uri.fromFile(it).toString() }
     }
+
+    Function("canHear") { Speech.supported(context) }
+
+    AsyncFunction("hear") { model: Uri, wav: Uri, language: String ->
+      try { Speech.hear(model.path ?: throw SpeechFailed("no model"), File(wav.path ?: throw UnreadableAudio()), language) }
+      catch (e: CodedException) { throw e }
+      catch (e: Throwable) { throw SpeechFailed("${e.javaClass.simpleName}", e) } // a missing library or no memory is an Error, not an Exception
+    }
+
+    AsyncFunction("stopHearing") { Speech.close() }
   }
 
   private fun <T> readable(run: () -> T): T = try { run() } catch (e: CodedException) { throw e } catch (e: Exception) { throw UnreadableAudio(e) }

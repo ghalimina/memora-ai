@@ -1,0 +1,10 @@
+appId: ai.memora.team4
+---
+- runFlow: { when: { visible: "Try again" }, commands: [{ tapOn: "Try again" }] }
+- extendedWaitUntil: { visible: "Phone test", timeout: 180000 }
+- tapOn: "Phone test"
+- extendedWaitUntil: { visible: "Transcript", timeout: 40000 }
+- takeScreenshot: 07-notes
+- tapOn: "Transcript"
+- waitForAnimationToEnd: { timeout: 5000 }
+- takeScreenshot: 08-text

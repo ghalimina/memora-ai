@@ -3,6 +3,7 @@ import { Linking, View } from "react-native";
 import { router } from "expo-router";
 import { setLang, useT, type Lang } from "@/lib/i18n";
 import { forgetUser } from "@/lib/jobs";
+import { PhoneModel } from "@/lib/phone-model";
 import { useRecorder } from "@/lib/recorder";
 import { useApp, useLoad } from "@/lib/session";
 import { callFunction, supabase, SUPPORT_EMAIL } from "@/lib/supabase";
@@ -21,6 +22,7 @@ export default function Settings() {
       <T tone="soft" style={{ writingDirection: "ltr" }}>{user?.email}</T>
       {row("sparkles-outline", t("aiAccess"), () => router.push("/ai-access"))}
       {row("briefcase-outline", t("workspace"), () => router.push("/workspaces"))}
+      <PhoneModel always />
       <Card><T bold>{t("usage")}</T><T tone="soft">{`${t("audioMinutes")}: ${Math.ceil((usage.data?.audio_seconds ?? 0) / 60)}  ·  ${t("questions")}: ${usage.data?.questions ?? 0}`}</T></Card>
       <Choice<Lang> label={t("language")} value={lang} onChange={(l) => { if (!recorder.id) void setLang(l); }} options={[{ value: "ar", label: "العربية" }, { value: "en", label: "English" }]} />
       <T size="small" tone="soft">{t("languageRestart")}</T>

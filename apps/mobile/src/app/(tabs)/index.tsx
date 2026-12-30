@@ -6,6 +6,7 @@ import { randomUUID } from "expo-crypto";
 import { clock, facts, formatDate, formatTime, localDate, useT, type Key } from "@/lib/i18n";
 import { addUpload, forget, retry, useJobs, type Job } from "@/lib/jobs";
 import { PeopleChoice, type People } from "@/lib/people";
+import { PhoneModel } from "@/lib/phone-model";
 import { useRecorder } from "@/lib/recorder";
 import { useApp, useLoad } from "@/lib/session";
 import { errorCode, supabase } from "@/lib/supabase";
@@ -23,7 +24,7 @@ export const openSource = (session: string, segment?: string) => router.push({ p
 function JobCard({ job }: { job: Job }) {
   const { t, tError } = useT();
   const [asking, setAsking] = useState(false);
-  const done = job.parts?.filter((p) => p.done).length ?? 0;
+  const done = job.parts?.filter((p) => p.done || p.heard).length ?? 0;
   const text = job.state === "failed" ? tError(job.error ?? "internal")
     : job.state === "waiting" ? t(job.error === "quota_reached" ? "waitingQuota" : job.error === "offline" ? "waitingOffline" : "waitingAi")
     : job.state === "queued" ? t("queued") : `${t(STEPS[job.step])}${job.step === "transcribe" && (job.parts?.length ?? 0) > 1 ? ` ${done}/${job.parts!.length}` : ""}`;
@@ -119,6 +120,7 @@ export default function Memories() {
         ))}
       </> : <Empty icon="search-outline" title={t("noResults")} />) : (
         <>
+          <PhoneModel />
           {jobs.map((j) => <JobCard key={j.id} job={j} />)}
           {sessions.data && attention.data?.length ? <T size="heading" accessibilityRole="header">{t("attention")}</T> : null}
           {sessions.data && attention.data?.map((s) => {

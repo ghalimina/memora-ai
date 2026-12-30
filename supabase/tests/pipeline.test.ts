@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import type { PGlite } from "@electric-sql/pglite";
 import { makeDb, as, addUser, adminRpc } from "./db.ts";
 import { AllProvidersFailed, EMBEDDING_DIM } from "../functions/_shared/ai.ts";
-import { transcribe, analyze, embed, ask, type Deps } from "../functions/_shared/pipeline.ts";
+import { transcribe, readHeard, analyze, embed, ask, AppError, type Deps } from "../functions/_shared/pipeline.ts";
 import { isInvention, calendar, intents, isFollowUp, estimateSegments, notesLanguage, closeEnough, relativeDay, checkAnalysis, checkAnswer } from "../functions/_shared/evidence.ts";
 
 let db: PGlite, u: Awaited<ReturnType<typeof addUser>>, files: Map<string, Uint8Array>, chat: (m: any[]) => unknown, said: any[], plainText: string, calls: any, broken: boolean, d: Deps;
@@ -68,6 +68,27 @@ test("a recording becomes a transcript, notes and an index, and the audio is gon
   assert.deepEqual(tasks, [{ title: "إرسال العرض", owner_name: "أحمد", due_on: "2026-12-31" }, { title: "معاد غلط", owner_name: null, due_on: null }]);
   await embed(d, u.user, id);
   assert.equal((await status(id)).status, "ready");
+});
+
+test("text written on the phone is saved without any audio or speech service", async () => {
+  const id = await record();
+  files.clear(); // nothing was uploaded
+  const phone = readHeard([{ start: 0, end: 4, text: " الميزانية خمسين ألف " }, { start: 4, end: 9, text: "أحمد هيبعت العرض يوم الخميس" }, { start: 9, end: 9, text: " " }]);
+  assert.deepEqual(await transcribe(d, u.user, id, 0, phone), { state: "done", audio_deleted: true });
+  assert.equal(calls.transcribe, 0);
+  const seg = await as(db, u, "select text, start_ms, end_ms from segments where session_id = $1 order by ordinal", [id]);
+  assert.deepEqual(seg.map((s) => [s.text, s.start_ms, s.end_ms]), [["الميزانية خمسين ألف", 0, 4000], ["أحمد هيبعت العرض يوم الخميس", 4000, 69_000]]);
+  chat = () => notes;
+  await analyze(d, u.user, id); await embed(d, u.user, id);
+  assert.equal((await status(id)).status, "ready");
+
+  const silent = await record();
+  await transcribe(d, u.user, silent, 0, readHeard([]));
+  assert.equal(calls.transcribe, 0, "silence on the phone is an answer too");
+  const other = await addUser(db);
+  await assert.rejects(transcribe(d, other.user, await record(), 0, phone), "only the owner can write to a session");
+  for (const bad of ["x", [{ start: 1, end: 0, text: "x" }], [{ start: 0, end: 1 }], [null], [{ start: 0, end: 1, text: "x".repeat(60_001) }], Array(1001).fill({ start: 0, end: 1, text: "x" })]) assert.throws(() => readHeard(bad), AppError);
+  assert.equal(readHeard(undefined), null);
 });
 
 test("a long conversation gets notes from its start to its end", async () => {
