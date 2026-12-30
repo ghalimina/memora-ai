@@ -1,17 +1,18 @@
-# Compares the two sizes of Whisper on made-up Egyptian conversations. Runs only on this test branch.
+# Tries an open Egyptian speech model on made-up conversations. Runs only on this test branch.
 name: speech-models
 on: { push: { branches: [keyboard-mic-test] } }
 permissions: { contents: read }
 jobs:
   try:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
-    strategy: { fail-fast: false, matrix: { model: [large-v3, large-v3-turbo] } }
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with: { python-version: "3.12" }
-      - run: pip install -q faster-whisper==1.2.1 "av<17"
-      - run: python apps/mobile/e2e/keyboard-mic/speech/run.py ${{ matrix.model }} apps/mobile/e2e/keyboard-mic/speech
+      - run: sudo apt-get install -y -q ffmpeg sox >/dev/null
+      - run: pip install -q torch torchaudio --index-url https://download.pytorch.org/whl/cpu && pip install -q qwen-asr
+      - run: python apps/mobile/e2e/keyboard-mic/speech/cleo.py apps/mobile/e2e/keyboard-mic/speech
       - uses: actions/upload-artifact@v4
-        with: { name: "${{ matrix.model }}", path: out.json }
+        if: always()
+        with: { name: cleo, path: out.json }
