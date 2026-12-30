@@ -72,5 +72,10 @@ export function useLoad<R>(load: () => PromiseLike<{ data: R | null; error: any 
   // Coming back to the screen loads again. The first focus event can be missed, so the first load does not wait for it.
   useFocusEffect(useCallback(() => { if (Date.now() - loadedAt.current > 1000) reload(); }, [reload]));
   useEffect(() => onFinished(reload), [reload]);
+  useEffect(() => { // the message goes away by itself once the internet is back
+    if (error !== "offline") return;
+    const again = setTimeout(reload, 8000);
+    return () => clearTimeout(again);
+  }, [error, version, reload]);
   return { data, error, reload };
 }

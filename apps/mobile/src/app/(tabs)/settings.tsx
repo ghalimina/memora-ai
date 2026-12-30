@@ -21,7 +21,7 @@ export default function Settings() {
       <T tone="soft" style={{ writingDirection: "ltr" }}>{user?.email}</T>
       {row("sparkles-outline", t("aiAccess"), () => router.push("/ai-access"))}
       {row("briefcase-outline", t("workspace"), () => router.push("/workspaces"))}
-      <Card><T bold>{t("usage")}</T><T tone="soft">{`${Math.ceil((usage.data?.audio_seconds ?? 0) / 60)} ${t("audioMinutes")}  ·  ${usage.data?.questions ?? 0} ${t("questions")}`}</T></Card>
+      <Card><T bold>{t("usage")}</T><T tone="soft">{`${t("audioMinutes")}: ${Math.ceil((usage.data?.audio_seconds ?? 0) / 60)}  ·  ${t("questions")}: ${usage.data?.questions ?? 0}`}</T></Card>
       <Choice<Lang> label={t("language")} value={lang} onChange={(l) => { if (!recorder.id) void setLang(l); }} options={[{ value: "ar", label: "العربية" }, { value: "en", label: "English" }]} />
       <T size="small" tone="soft">{t("languageRestart")}</T>
       {row("document-text-outline", t("privacy"), () => router.push("/legal/privacy"))}
