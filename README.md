@@ -50,6 +50,8 @@ Two more scripts use the same web build. Both need `ffmpeg` and Chrome:
 
 `local-ai/speech.ts` turns speech into text on a Windows laptop without a graphics card. Put `crispasr.exe` and its DLLs (the `windows-x86_64-cpu` file from [CrispASR 0.8.61](https://github.com/CrispStrobe/CrispASR/releases/tag/v0.8.61)) and [`cohere-transcribe-2-q5_k.gguf`](https://huggingface.co/cstr/cohere-transcribe-2.0-GGUF) in `.local/speech`, install the latest Microsoft Visual C++ Redistributable, and run `node local-ai/speech.ts`.
 
+The Android app can also do this on the phone, with a smaller model that the user downloads in Settings. Its native libraries are already in the project. To make them again, see `apps/mobile/modules/memora-audio/android/speech/build.mjs`.
+
 The rest of `local-ai` runs the backup models on a Windows PC with an NVIDIA card: install `local-ai/requirements.txt`, put [Ollama](https://github.com/ollama/ollama/releases) in `.local/ollama`, start `local-ai/start.ps1`, then run `local-ai/setup.ps1` once in another window. It downloads about 6 GB.
 
 ## Set it up

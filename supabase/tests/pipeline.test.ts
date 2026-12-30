@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import type { PGlite } from "@electric-sql/pglite";
 import { makeDb, as, addUser, adminRpc } from "./db.ts";
 import { AllProvidersFailed, EMBEDDING_DIM } from "../functions/_shared/ai.ts";
-import { transcribe, analyze, embed, ask, type Deps } from "../functions/_shared/pipeline.ts";
+import { readHeard, transcribe, analyze, embed, ask, type Deps } from "../functions/_shared/pipeline.ts";
 import { isInvention, calendar, intents, isFollowUp, estimateSegments, notesLanguage, closeEnough, relativeDay, checkAnalysis, checkAnswer } from "../functions/_shared/evidence.ts";
 
 let db: PGlite, u: Awaited<ReturnType<typeof addUser>>, files: Map<string, Uint8Array>, chat: (m: any[]) => unknown, said: any[], plainText: string, calls: any, broken: boolean, d: Deps;
@@ -292,4 +292,23 @@ test("a question in one language finds what was said in the other, but not an un
   assert.ok(closeEnough("الموقع هينزل امتى؟", "The first version goes live in January.", 0.42));
   assert.ok(!closeEnough("How did the Lotus budget change?", "The delivery fee is wrong.", 0.42));
   assert.ok(!closeEnough("Who won the match?", "الميزانية هتبقى خمسة وستين ألف جنيه", 0.3));
+});
+
+test("text made on the phone is saved without any audio, and a bad one is refused", async () => {
+  const id = await record();
+  files.clear(); // the phone never sent it
+  const heard = readHeard({ text: "الميزانية خمسين ألف. تمام", words: [{ start: 0, end: 1, word: "الميزانية" }, { start: 1, end: 2, word: "خمسين" }, { start: 2, end: 3, word: "ألف." }, { start: 6, end: 7, word: "تمام" }] });
+  assert.deepEqual(await transcribe(d, u.user, id, 0, heard), { state: "done", audio_deleted: true });
+  assert.equal(calls.transcribe, 0);
+  assert.deepEqual(await as(db, u, "select start_ms, end_ms, text from segments where session_id = $1 order by ordinal", [id]),
+    [{ start_ms: 0, end_ms: 3000, text: "الميزانية خمسين ألف." }, { start_ms: 66_000, end_ms: 67_000, text: "تمام" }], "times are those of the recording");
+  assert.equal((await transcribe(d, u.user, id, 0, heard)).state, "done");
+  const quiet = await record();
+  assert.equal((await transcribe(d, u.user, quiet, 0, readHeard({ text: "", words: [] }))).state, "done", "silence is an answer too");
+  assert.equal(readHeard(undefined), undefined);
+  const x = await addUser(db);
+  await as(db, x, "insert into consents (kind, policy_version) values ('processing', '1')");
+  await assert.rejects(transcribe(d, x.user, await record(), 0, heard), "another person's session");
+  for (const bad of [{}, "x", { text: "a", words: "b" }, { text: "a", words: [{ start: 2, end: 1, word: "a" }] }, { text: "a", words: [{ start: -1, end: 1, word: "a" }] }, { text: "a".repeat(20_001), words: [] }, { text: "", words: Array(5001).fill({ start: 0, end: 1, word: "a" }) }])
+    assert.throws(() => readHeard(bad), { code: "bad_request" });
 });

@@ -3,14 +3,15 @@
 import { useSyncExternalStore } from "react";
 import { getCalendars } from "expo-localization";
 import { Directory, File, Paths } from "expo-file-system";
-import audio from "@audio";
+import audio, { type Heard } from "@audio";
 import { POLICY_VERSION } from "../../../../content/legal.mjs";
 import { planAudio, type Range } from "../../../../supabase/functions/_shared/silence.ts";
 import { groupVoices } from "../../../../supabase/functions/_shared/speakers.ts";
+import { listen, phoneReady, stopListening } from "./phone-speech";
 import { callFunction, errorCode, supabase, SUPABASE_KEY, SUPABASE_URL } from "./supabase";
 
 export type Step = "prepare" | "upload" | "transcribe" | "speakers" | "analyze" | "embed";
-type Part = { ranges: Range[]; file: string; uploaded: boolean; done: boolean };
+type Part = { ranges: Range[]; file: string; uploaded: boolean; done: boolean; /** What this phone heard, until it is saved. */ heard?: Heard };
 export type Job = {
   id: string; userId: string; workspaceId: string; file: string; source: "recording" | "upload"; title: string;
   startedAt: string; timeZone: string; keepAudio: boolean; language: "ar" | "en" | null;
@@ -20,6 +21,8 @@ export type Job = {
   durationMs?: number; parts?: Part[];
   /** Telling speakers apart was tried. It is tried once, so a phone that cannot do it still gets its notes. */
   voices?: boolean;
+  /** How often this phone began turning the audio into text and did not get to the end of a part. */
+  phoneTries?: number;
 };
 
 const KEY = "jobs", WINDOW_MS = 250;
@@ -172,11 +175,17 @@ async function processJob(id: string) {
     parts.map((p, i) => ({ session_id: id, workspace_id: j.workspaceId, chunk_index: i, path: path(i), ranges: p.ranges })),
     { onConflict: "session_id,chunk_index", ignoreDuplicates: true }));
 
-  for (let i = 0; i < parts.length; i++) {
-    if (job().parts![i].uploaded) continue;
-    await upload(inFolder(id, parts[i].file), path(i));
-    setPart(i, { uploaded: true });
-  }
+  const send = async () => {
+    update(id, { step: "upload" });
+    for (let i = 0; i < parts.length; i++) {
+      if (job().parts![i].uploaded || (job().parts![i].done && !j.keepAudio)) continue;
+      await upload(inFolder(id, parts[i].file), path(i));
+      setPart(i, { uploaded: true });
+    }
+  };
+  if (j.keepAudio) await send();
+  await hearHere(id);
+  if (job().parts!.some((p) => !p.done)) await send();
 
   update(id, { step: "transcribe" });
   const todo = parts.map((_, i) => i).filter((i) => !job().parts![i].done);
@@ -195,6 +204,39 @@ async function processJob(id: string) {
   update(id, { step: "embed" });
   await callFunction("embed", { session_id: id });
   forget(id); // the text is saved, so the phone's copy goes too
+}
+
+const PHONE_TRIES = 2;
+/** Turns the parts into text on this phone, one at a time. What it cannot do is left for the server. */
+async function hearHere(id: string) {
+  const j = find(id)!;
+  if (!phoneReady() || j.parts!.every((p) => p.done) || (j.phoneTries ?? 0) >= PHONE_TRIES) return;
+  const tries = (n: number) => update(id, { phoneTries: n });
+  const setPart = (i: number, change: Partial<Part>) => update(id, { parts: find(id)!.parts!.map((p, k) => (k === i ? { ...p, ...change } : p)) });
+  update(id, { step: "transcribe" });
+  try {
+    for (let i = 0; i < j.parts!.length; i++) {
+      const p = find(id)?.parts?.[i] ?? fail("not_found");
+      if (p.done) continue;
+      let heard = p.heard;
+      if (!heard) {
+        tries((find(id)!.phoneTries ?? 0) + 1); // saved before the work, because a phone that runs out of memory closes the app
+        try { heard = await listen(inFolder(id, p.file).uri, j.language); } catch { return tries(PHONE_TRIES); }
+        if (!find(id)) return fail("not_found"); // deleted meanwhile
+        tries(0);
+        setPart(i, { heard });
+      }
+      try {
+        const r = await callFunction<{ state: "done" | "busy" }>("transcribe", { session_id: id, chunk_index: i, heard });
+        if (r.state === "busy") return fail("busy");
+      } catch (e) {
+        // A server from before this feature looks for the audio, and one that refuses the text needs it. Both get it.
+        if (!["audio_missing", "bad_request"].includes(await errorCode(e))) throw e;
+        return tries(PHONE_TRIES);
+      }
+      setPart(i, { done: true, heard: undefined });
+    }
+  } finally { await stopListening(); }
 }
 
 const MIN_VOICE_MS = 600; // a shorter "yes" does not carry enough of a voice

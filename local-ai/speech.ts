@@ -56,7 +56,7 @@ export function speechServer({ engine, token }: { engine: string; token: string 
       waiting += seconds;
       // One at a time: two together would each take twice as long and need more memory.
       const job = last.then(() => (res.destroyed ? null : hear(file, String(form!.get("language") || "auto"))));
-      last = job.catch(() => {}).finally(() => { waiting -= seconds; });
+      last = job.catch(() => {}).finally(() => { waiting = Math.max(0, Math.round((waiting - seconds) * 1000) / 1000); });
       const heard = await job;
       if (heard) send(res, 200, heard);
     } catch (e) {

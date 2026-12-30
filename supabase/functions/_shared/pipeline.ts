@@ -1,6 +1,6 @@
 // The steps from audio to answers. The Edge Functions only check the user and call these.
 import type { createAI, Message } from "./ai.ts";
-import { AllProvidersFailed } from "./ai.ts";
+import { AllProvidersFailed, wordsToSegments } from "./ai.ts";
 import { cachedAnswer } from "./answer-cache.ts";
 import { toOriginalMs, type Range } from "./silence.ts";
 import * as ev from "./evidence.ts";
@@ -63,22 +63,34 @@ async function deleteAudio(d: Deps, session: string, chunk: number, path: string
   return true;
 }
 
-export async function transcribe(d: Deps, user: string, session: string, chunk: number) {
+export type Heard = { text: string; words: { start: number; end: number; word: string }[] };
+/** What the user's own phone heard. It can only change the user's own notes, but its size and times are still checked. */
+export function readHeard(v: any): Heard | undefined {
+  if (v === undefined || v === null) return undefined;
+  const good = typeof v.text === "string" && v.text.length <= 20_000 && Array.isArray(v.words) && v.words.length <= 5000
+    && v.words.every((w: any) => typeof w?.word === "string" && w.word.length <= 200 && Number.isFinite(w.start) && Number.isFinite(w.end) && w.start >= 0 && w.end >= w.start);
+  if (!good) throw new AppError("bad_request", 400);
+  return { text: v.text, words: v.words };
+}
+
+/** With `heard`, the phone already turned the audio into text, so no audio is read here. */
+export async function transcribe(d: Deps, user: string, session: string, chunk: number, heard?: Heard) {
   const c = await rpc(d, "claim_chunk", { p_user: user, p_session: session, p_chunk: chunk });
   if (c.state !== "claimed") return { state: c.state as "done" | "busy" };
   let charged = 0;
   try {
     const ranges = readRanges(c.ranges);
-    const audio = await d.audio.download(c.path);
+    const audio = heard ? null : await d.audio.download(c.path);
     // The app reports the length, so the file size is used as a lower limit (32 KB a second is uncompressed speech).
-    const seconds = Math.ceil(Math.max(ranges.reduce((n, r) => n + r.end - r.start, 0) / 1000, audio.length / 32_000));
+    const seconds = Math.ceil(Math.max(ranges.reduce((n, r) => n + r.end - r.start, 0) / 1000, (audio?.length ?? 0) / 32_000));
     if (!await quota(d, user, seconds, 0)) throw new AppError("quota_reached", 429);
     charged = seconds;
     const ext = c.path.split(".").pop();
-    const { value } = await d.ai.transcribe(audio, { filename: `audio.${ext}`, language: c.language ?? undefined });
+    const value = audio ? (await d.ai.transcribe(audio, { filename: `audio.${ext}`, language: c.language ?? undefined })).value
+      : { text: heard!.text, segments: wordsToSegments(heard!.words), language: null };
     const part = { index: chunk, ranges };
-    const heard = value.segments.some((s) => s.text) ? value.segments : ev.estimateSegments(value.text, ranges.reduce((n, r) => n + r.end - r.start, 0) / 1000);
-    const segments = heard.filter((s) => !ev.isInvention(s.text)).map((s) => {
+    const lines = value.segments.some((s) => s.text) ? value.segments : ev.estimateSegments(value.text, ranges.reduce((n, r) => n + r.end - r.start, 0) / 1000);
+    const segments = lines.filter((s) => !ev.isInvention(s.text)).map((s) => {
       const start_ms = Math.round(toOriginalMs(part, s.start * 1000));
       return { start_ms, end_ms: Math.max(start_ms, Math.round(toOriginalMs(part, s.end * 1000, "end"))), text: s.text };
     });

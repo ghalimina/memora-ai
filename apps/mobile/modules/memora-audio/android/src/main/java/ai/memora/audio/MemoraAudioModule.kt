@@ -27,6 +27,16 @@ class MemoraAudioModule : Module() {
       readable { describeVoices(context, uri, times) }.map { v -> v?.map { it.toDouble() } }
     }
 
+    Function("canListen") { PhoneSpeech.supported(context) }
+
+    AsyncFunction("listen") { model: Uri, uri: Uri, language: String? -> readable { PhoneSpeech.listen(context, model, uri, language) } }
+
+    AsyncFunction("stopListening") { PhoneSpeech.release() }
+
+    AsyncFunction("checksum") { uri: Uri -> sha256(uri) }
+
+    OnDestroy { PhoneSpeech.release() }
+
     AsyncFunction("cut") { uri: Uri, outputDir: Uri, chunks: List<List<Double>> ->
       val dir = File(outputDir.path ?: throw UnreadableAudio())
       dir.mkdirs()

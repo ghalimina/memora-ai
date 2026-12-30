@@ -51,6 +51,7 @@ The app is our own code. It uses open-source packages, listed in `package.json` 
 | Model | Used for | Licence |
 | --- | --- | --- |
 | [Cohere Transcribe 2.0](https://huggingface.co/CohereLabs/cohere-transcribe-2.0) (compressed: [Q5_K](https://huggingface.co/cstr/cohere-transcribe-2.0-GGUF), run by [CrispASR](https://github.com/CrispStrobe/CrispASR), MIT) | Speech to text on our laptop | Apache 2.0 |
+| [Cohere Transcribe 2.0 Nano](https://huggingface.co/CohereLabs/cohere-transcribe-2.0-nano) (compressed: [Q8_0](https://huggingface.co/cstr/cohere-transcribe-2.0-nano-GGUF), 504 MB, downloaded by the user) | Speech to text on a strong Android phone | Apache 2.0 |
 | [Whisper large-v3-turbo](https://huggingface.co/openai/whisper-large-v3-turbo) | Backup speech to text | MIT |
 | [Whisper large-v3](https://huggingface.co/openai/whisper-large-v3) | Backup speech to text on Groq, when it is switched on | Apache 2.0 |
 | [Gemma 4](https://huggingface.co/google/gemma-4-26B-A4B-it) (26B on Cloudflare, E2B on our PC) | Notes and answers | Apache 2.0 |
@@ -59,3 +60,5 @@ The app is our own code. It uses open-source packages, listed in `package.json` 
 | [CAM++, from 3D-Speaker](https://www.modelscope.cn/models/iic/speech_campplus_sv_zh_en_16k-common_advanced) | Telling speakers apart, on the phone | Apache 2.0 |
 
 The CAM++ file ships inside the app as `voice.onnx`. It is a changed copy: steps were added at the start so it accepts plain audio. It runs with ONNX Runtime (MIT).
+
+The phone speech model runs with code from CrispASR and ggml (both MIT, [licences](../apps/mobile/modules/memora-audio/android/speech/LICENSES.txt)).

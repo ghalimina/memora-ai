@@ -36,6 +36,7 @@ flowchart LR
 | Record | Phone | One continuous file, in a format that stays readable if the app is killed |
 | Prepare | Phone | Long silences are removed and the file is cut into parts of about 35 seconds. The original times are kept |
 | Upload | Phone to storage | Each user can reach only their own folder |
+| Transcribe on the phone | Phone, then `transcribe` | Only on a strong Android phone whose user downloaded the speech model in Settings ([PhoneSpeech.kt](../apps/mobile/modules/memora-audio/android/src/main/java/ai/memora/audio/PhoneSpeech.kt)). The phone sends the words with their times and no audio, unless the user keeps the audio. If the phone cannot finish, the audio is uploaded and the next row applies |
 | Transcribe | `transcribe` | With `AI_TRANSCRIBE_ORDER=local,cloudflare,groq`, our laptop is first ([speech.ts](../local-ai/speech.ts)). When it is off or busy, Whisper online takes over. The text is saved with original times. Then the audio is deleted, the server checks that it is gone, and it records the time |
 | Analyze | `analyze` | Summary, decisions, tasks and follow-ups, each with the numbers of the sentences behind it |
 | Index | `embed` | Passages are saved for search by meaning and by words |
