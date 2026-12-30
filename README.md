@@ -46,7 +46,7 @@ Two more scripts use the same web build. Both need `ffmpeg` and Chrome:
 | `apps/mobile/e2e/record-demo.ts` | A demo video from a sound file, with real models from `local-ai` |
 | `apps/mobile/e2e/store-shots.ts` | Store screenshots in both languages, from a filled demo account |
 
-`local-ai` runs the backup models on a Windows PC with an NVIDIA card: install `local-ai/requirements.txt`, put [Ollama](https://github.com/ollama/ollama/releases) in `.local/ollama`, start `local-ai/start.ps1`, then `ollama pull bge-m3` and `ollama pull gemma4:e2b`.
+`local-ai` runs the backup models on a Windows PC with an NVIDIA card: install `local-ai/requirements.txt`, put [Ollama](https://github.com/ollama/ollama/releases) in `.local/ollama`, start `local-ai/start.ps1`, then run `local-ai/setup.ps1` once in another window. It downloads about 6 GB.
 
 ## Set it up
 

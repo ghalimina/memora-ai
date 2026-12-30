@@ -11,15 +11,16 @@ if (-not (Test-Path $tokenFile)) {
     [IO.File]::WriteAllText($tokenFile, (($bytes | ForEach-Object { $_.ToString('x2') }) -join ''))
 }
 $env:LOCAL_AI_TOKEN = [IO.File]::ReadAllText($tokenFile).Trim()
-if (-not $env:LOCAL_CHAT_MODEL) { $env:LOCAL_CHAT_MODEL = 'gemma4:e2b' }
+if (-not $env:LOCAL_CHAT_MODEL) { $env:LOCAL_CHAT_MODEL = 'gemma4-text' }
 
 # Models stay on this drive, not on C.
 $env:OLLAMA_MODELS = Join-Path $local 'models'
 $env:HF_HOME = Join-Path $local 'hf'
 $env:OLLAMA_HOST = '127.0.0.1:11434'
 $env:OLLAMA_CONTEXT_LENGTH = '8192'
-$env:OLLAMA_MAX_LOADED_MODELS = '1'
+$env:OLLAMA_MAX_LOADED_MODELS = '2'
 $env:OLLAMA_NUM_PARALLEL = '1'
+$env:OLLAMA_KEEP_ALIVE = '60m'
 $env:OLLAMA_NOPRUNE = '1'  # keeps a half-finished model download after a restart
 
 $ollama = Start-Process (Join-Path $local 'ollama\ollama.exe') 'serve' -PassThru -WindowStyle Hidden `

@@ -26,7 +26,7 @@ await mkdir(out, { recursive: true });
 const stack = await startStack(54999);
 // From here the server code calls the real models instead of the test answers.
 Object.assign(process.env, {
-  LOCAL_AI_URL: process.env.REAL_AI_URL ?? "http://127.0.0.1:8787", LOCAL_CHAT_MODEL: process.env.REAL_CHAT_MODEL ?? "gemma4:e2b",
+  LOCAL_AI_URL: process.env.REAL_AI_URL ?? "http://127.0.0.1:8787", LOCAL_CHAT_MODEL: process.env.REAL_CHAT_MODEL ?? "gemma4-text",
   LOCAL_AI_TOKEN: process.env.REAL_AI_TOKEN ?? (await readFile(`${root}.local/token.txt`, "utf8")).trim(),
 });
 
@@ -121,7 +121,7 @@ try {
 
   const id = crypto.randomUUID(), bytes = await readFile(audioFile), ext = audioFile.split(".").pop()!, path = `${user}/${id}/0.${ext}`;
   const length = Math.round(Number(execFileSync("ffprobe", ["-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", audioFile])) * 1000);
-  check(await api.from("sessions").insert({ id, workspace_id: ws, title: "", source: "upload", language: null, started_at: new Date().toISOString(), time_zone: "Africa/Cairo", duration_ms: length, chunk_count: 1, keep_audio: false }));
+  check(await api.from("sessions").insert({ id, workspace_id: ws, title: "", source: "upload", language: "ar", started_at: new Date().toISOString(), time_zone: "Africa/Cairo", duration_ms: length, chunk_count: 1, keep_audio: false }));
   check(await api.from("consents").insert({ kind: "recording", policy_version: "demo", session_id: id }));
   check(await api.from("session_chunks").insert({ session_id: id, workspace_id: ws, chunk_index: 0, path, ranges: [{ start: 0, end: length }] }));
   check(await api.storage.from("audio").upload(path, bytes, { contentType: "audio/mp4" }));
@@ -160,9 +160,9 @@ try {
     console.log(q, "->", JSON.stringify(row?.content), row?.grounded);
   };
   await scene("ask", async () => {
-    await say("7", "اسأل بلغتك", "الإجابة من الكلام اللي اتقال بس، ومعاها المصدر.");
+    await say("7", "اسأل بكلامك العادي", "الإجابة من الكلام اللي اتقال بس، ومعاها المصدر.");
     await press("اسأل"); await wait(700);
-    for (const q of ["الإطلاق إمتى؟", "الميزانية كام؟", "مين هيصلح صفحة الدفع؟", "When is the launch?"]) { await ask(q); await wait(3800); }
+    for (const q of ["الإطلاق إمتى؟", "الميزانية كام؟", "مين هيصلح صفحة الدفع؟", "مين هيبعت عرض السعر، وإمتى؟"]) { await ask(q); await wait(3800); }
   });
   await scene("not-said", async () => {
     await say("8", "ولو متقالش، بيقول إنه ملقاش", "التطبيق مبيألفش إجابة.");

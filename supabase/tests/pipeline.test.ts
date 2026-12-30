@@ -5,7 +5,7 @@ import type { PGlite } from "@electric-sql/pglite";
 import { makeDb, as, addUser, adminRpc } from "./db.ts";
 import { AllProvidersFailed, EMBEDDING_DIM } from "../functions/_shared/ai.ts";
 import { transcribe, analyze, embed, ask, type Deps } from "../functions/_shared/pipeline.ts";
-import { isInvention, calendar, intents, isFollowUp, estimateSegments, notesLanguage, closeEnough } from "../functions/_shared/evidence.ts";
+import { isInvention, calendar, intents, isFollowUp, estimateSegments, notesLanguage, closeEnough, relativeDay, checkAnalysis, checkAnswer } from "../functions/_shared/evidence.ts";
 
 let db: PGlite, u: Awaited<ReturnType<typeof addUser>>, files: Map<string, Uint8Array>, chat: (m: any[]) => unknown, said: any[], plainText: string, calls: any, broken: boolean, d: Deps;
 const ok = (value: any) => ({ value, provider: "cloudflare" as const, attempts: [] });
@@ -26,7 +26,7 @@ beforeEach(async () => {
     },
     ai: {
       providers: ["cloudflare"],
-      transcribe: async (_: Uint8Array, o: any) => { calls.transcribe++; calls.hint = o.prompt; if (broken) down(); return ok({ text: plainText, segments: said, language: "ar" }); },
+      transcribe: async () => { calls.transcribe++; if (broken) down(); return ok({ text: plainText, segments: said, language: "ar" }); },
       chat: async (m: any) => { calls.chat++; if (broken) down(); return ok(JSON.stringify(chat(m))); },
       embed: async (t: string[]) => { if (broken) down(); return ok(t.map(vec)); },
     } as any,
@@ -120,15 +120,6 @@ test("the user's own daily limit stops before the AI is called", async () => {
   const id = await record();
   await assert.rejects(transcribe(d, u.user, id, 0), { code: "quota_reached" });
   assert.equal(calls.transcribe, 0);
-});
-
-test("the Arabic hint is sent only when the speech is known to be Arabic", async () => {
-  for (const [language, hint] of [[null, false], ["en", false], ["ar", true]] as const) {
-    const id = await record();
-    await db.query("update sessions set language = $2 where id = $1", [id, language]);
-    await transcribe(d, u.user, id, 0);
-    assert.equal(Boolean(calls.hint), hint, String(language));
-  }
 });
 
 test("the same part is not transcribed twice, and notes wait for every part", async () => {
@@ -234,6 +225,21 @@ test("suggestions come from late tasks only while they are late", async () => {
   await as(db, u, "update tasks set status = 'done'");
   assert.equal(await list("2027-01-01"), 0);
   await assert.rejects(as(db, { user: u.user, clientId: "claude" }, "select refresh_suggestions('2027-01-01')"), /not_allowed/);
+});
+
+test("the code works out tomorrow, and finds the line that was quoted", () => {
+  const at = "2026-12-30T22:30:00Z", zone = "Africa/Cairo"; // already the 31st in Cairo
+  assert.equal(relativeDay("سلمى هتبعت العرض بكرة", at, zone), "2027-01-01");
+  assert.equal(relativeDay("I will send it the day after tomorrow", at, zone), "2027-01-02");
+  assert.equal(relativeDay("هخلصه النهارده", at, zone), "2026-12-31");
+  for (const x of ["هبعته يوم الخميس مش بكرة", "today or tomorrow", "send it soon", "tomorrow at 5"]) assert.equal(relativeDay(x, at, zone), null, x);
+  const task = (due_on: string | null) => checkAnalysis({ tasks: [{ text: "إرسال العرض", sources: [1], owner: "سلمى", due_on }] }, [{ id: "a", start_ms: 0, text: "سلمى هتبعت العرض بكرة" }] as any, at, zone).tasks[0].due_on;
+  assert.equal(task("2027-01-04"), "2027-01-01", "a wrong day is corrected");
+  assert.equal(task(null), null, "a day is never added");
+  const lines = ["صباح الخير يا كريم", "إحنا قررنا إن الإطلاق يوم الأحد"].map((quote, i) => ({ segment_id: String(i), quote })) as any;
+  const cited = (text: string) => checkAnswer({ found: true, statements: [{ text, sources: [1] }] }, lines).statements[0].citations.map((c) => c.segment_id);
+  assert.deepEqual(cited("احنا قررنا ان الاطلاق يوم الأحد."), ["1"]);
+  assert.deepEqual(cited("الإطلاق يوم الأحد"), ["0"], "only a full quote moves the source");
 });
 
 test("small helpers", () => {

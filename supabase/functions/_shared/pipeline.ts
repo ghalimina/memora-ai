@@ -63,10 +63,6 @@ async function deleteAudio(d: Deps, session: string, chunk: number, path: string
   return true;
 }
 
-/** Shows Whisper the style we expect: punctuation, and English words left in English letters. Tried on Egyptian and mixed speech.
- * Only for speech known to be Arabic, because with this hint English speech came out as invented Arabic. */
-const ARABIC_HINT = "كلام مصري، وفيه كلمات إنجليزي زي الـ email والـ report.";
-
 export async function transcribe(d: Deps, user: string, session: string, chunk: number) {
   const c = await rpc(d, "claim_chunk", { p_user: user, p_session: session, p_chunk: chunk });
   if (c.state !== "claimed") return { state: c.state as "done" | "busy" };
@@ -79,7 +75,7 @@ export async function transcribe(d: Deps, user: string, session: string, chunk: 
     if (!await quota(d, user, seconds, 0)) throw new AppError("quota_reached", 429);
     charged = seconds;
     const ext = c.path.split(".").pop();
-    const { value } = await d.ai.transcribe(audio, { filename: `audio.${ext}`, language: c.language ?? undefined, ...(c.language === "ar" && { prompt: ARABIC_HINT }) });
+    const { value } = await d.ai.transcribe(audio, { filename: `audio.${ext}`, language: c.language ?? undefined });
     const part = { index: chunk, ranges };
     const heard = value.segments.some((s) => s.text) ? value.segments : ev.estimateSegments(value.text, ranges.reduce((n, r) => n + r.end - r.start, 0) / 1000);
     const segments = heard.filter((s) => !ev.isInvention(s.text)).map((s) => {
@@ -109,7 +105,7 @@ export async function analyze(d: Deps, user: string, session: string) {
       const windows = ev.splitWindows(lines), parts: ev.Analysis[] = [];
       for (let i = 0; i < windows.length; i += PARTS_AT_ONCE) {
         parts.push(...await Promise.all(windows.slice(i, i + PARTS_AT_ONCE).map(async (w) =>
-          ev.checkAnalysis(await askJson(d, ev.analysisPrompt(w, cal, language), ev.ANALYSIS_SCHEMA, 3000, 75_000), w, s.started_at))));
+          ev.checkAnalysis(await askJson(d, ev.analysisPrompt(w, cal, language), ev.ANALYSIS_SCHEMA, 3000, 75_000), w, s.started_at, s.time_zone))));
       }
       const head = parts.length === 1 ? parts[0] : await askJson(d, ev.mergePrompt(parts, language), ev.MERGE_SCHEMA, 600);
       const share = Math.max(1, Math.floor(20 / parts.length)); // key points come from the whole conversation, not only its start

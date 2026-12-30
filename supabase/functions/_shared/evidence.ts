@@ -1,6 +1,7 @@
 // Prompts for the AI, and the checks that stop it from inventing things.
 // The AI refers to sentences by number. Anything that does not point at a real sentence is thrown away.
 
+import { normalizeQuestion } from "./answer-cache.ts";
 export type Line = { id: string; start_ms: number; text: string };
 export type Item = { text: string; segment_ids: string[] };
 export type TaskItem = Item & { owner: string | null; due_on: string | null };
@@ -119,14 +120,29 @@ function validDate(v: unknown, startedAt: string): string | null {
   return days > -2 && days < 731 ? v : null;
 }
 
-export function checkAnalysis(raw: any, lines: Line[], startedAt: string): Analysis {
+const OTHER_DAY = /\d|السبت|الأحد|الاحد|الاثنين|الاتنين|الثلاثاء|التلات|الأربعاء|الاربع|الخميس|الجمعة|الجمعه|(mon|tues|wednes|thurs|fri|satur|sun)day|الأسبوع|الاسبوع|الشهر|week|month/i;
+/** The date of "today" or "tomorrow", worked out here because small models sometimes pick another day. Null when another day is named too. */
+export function relativeDay(text: string, startedAt: string, timeZone: string | null): string | null {
+  if (OTHER_DAY.test(text)) return null;
+  const rest = text.replace(/بعد بكر[ةها]|day after tomorrow/gi, ""), days = new Set<number>();
+  if (rest !== text) days.add(2);
+  if (/بكر[ةها]|tomorrow/i.test(rest)) days.add(1);
+  if (/النهارد[ةه]|today/i.test(rest)) days.add(0);
+  if (days.size !== 1) return null;
+  return new Date(Date.parse(`${localTime(startedAt, timeZone).slice(0, 10)}T12:00:00Z`) + [...days][0] * 86_400_000).toISOString().slice(0, 10);
+}
+
+export function checkAnalysis(raw: any, lines: Line[], startedAt: string, timeZone: string | null = null): Analysis {
+  const said = new Map(lines.map((l) => [l.id, l.text]));
   const items = (v: unknown, max: number) => (Array.isArray(v) ? v : []).map((x) => ground(x, lines)).filter((x): x is Item => x !== null).slice(0, max);
   return {
     title: clean(raw?.title, 120), overview: clean(raw?.overview, 1500),
     key_points: items(raw?.key_points, 6), decisions: items(raw?.decisions, 20), follow_ups: items(raw?.follow_ups, 10),
     tasks: (Array.isArray(raw?.tasks) ? raw.tasks : []).map((x: any) => {
       const g = ground(x, lines);
-      return g && { ...g, owner: clean(x.owner, 100) || null, due_on: validDate(x.due_on, startedAt) };
+      if (!g) return null;
+      const due = validDate(x.due_on, startedAt);
+      return { ...g, owner: clean(x.owner, 100) || null, due_on: due && (relativeDay(g.segment_ids.map((id) => said.get(id)).join(" "), startedAt, timeZone) ?? due) };
     }).filter((x: TaskItem | null): x is TaskItem => x !== null).slice(0, 30),
   };
 }
@@ -227,12 +243,20 @@ Rules:
   ];
 }
 
+/** A statement that repeats a line word for word came from that line, even when the model gave another number. */
+function citations(s: Item, byId: Map<string, Citation>): Citation[] {
+  const words = (t: string) => ` ${normalizeQuestion(t).replace(/[^\p{L}\p{N}]+/gu, " ").trim()} `, text = words(s.text);
+  const repeated = (c: Citation) => { const w = words(c.quote); return w.trim().split(" ").length >= 4 && text.includes(w); };
+  const cited = s.segment_ids.map((id) => byId.get(id)!), real = [...byId.values()].filter(repeated);
+  return real.length && !cited.some(repeated) ? real.slice(0, MAX_SOURCES) : cited;
+}
+
 export function checkAnswer(raw: any, lines: Citation[]): Answer {
   if (raw?.found !== true) return NOT_FOUND;
   const byId = new Map(lines.map((l) => [l.segment_id, l]));
   const statements = (Array.isArray(raw.statements) ? raw.statements : [])
     .map((s: unknown) => ground(s, lines.map((l) => ({ id: l.segment_id }))))
     .filter((s: Item | null): s is Item => s !== null).slice(0, 6)
-    .map((s: Item) => ({ text: s.text, citations: s.segment_ids.map((id) => byId.get(id)!) }));
+    .map((s: Item) => ({ text: s.text, citations: citations(s, byId) }));
   return statements.length ? { grounded: true, statements, suggestion: clean(raw.suggestion, 300) || null } : NOT_FOUND;
 }

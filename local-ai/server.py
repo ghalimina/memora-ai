@@ -32,7 +32,7 @@ TOKEN = os.environ["LOCAL_AI_TOKEN"]
 if len(TOKEN) < 32:
     raise SystemExit("LOCAL_AI_TOKEN must be at least 32 characters")
 OLLAMA = os.environ.get("OLLAMA_URL", "http://127.0.0.1:11434")
-MODELS = {os.environ.get("LOCAL_CHAT_MODEL", "gemma4:e2b"), "bge-m3"}
+MODELS = {os.environ.get("LOCAL_CHAT_MODEL", "gemma4-text"), "bge-m3"}
 DEVICE = os.environ.get("WHISPER_DEVICE", "cuda")
 MAX_AUDIO = 25 * 1024 * 1024
 MAX_JSON = 2 * 1024 * 1024
@@ -55,6 +55,8 @@ async def health():
 
 
 def run_whisper(data: bytes, language: str | None, prompt: str | None):
+    if not whisper.model.model_is_loaded:
+        whisper.model.load_model()
     segments, info = whisper.transcribe(
         io.BytesIO(data), language=language or None, initial_prompt=prompt or None,
         vad_filter=True, condition_on_previous_text=False,
@@ -85,6 +87,8 @@ async def forward(request: Request, path: str):
     body["stream"] = False
     async with busy, httpx.AsyncClient(timeout=130) as client:
         try:
+            if whisper.model.model_is_loaded:  # makes room for the other models, which are slow when they only half fit
+                await asyncio.to_thread(whisper.model.unload_model)
             r = await client.post(OLLAMA + path, json=body)
         except httpx.HTTPError:
             raise HTTPException(503, "model server unavailable")

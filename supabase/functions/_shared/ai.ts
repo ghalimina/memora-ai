@@ -170,7 +170,7 @@ function local(env: Env): Provider | null {
   return {
     name: "local",
     transcribe: openAiTranscribe(`${url}/v1`, token, "large-v3-turbo"),
-    chat: openAiChat(`${url}/v1`, token, env.LOCAL_CHAT_MODEL ?? "gemma4:e2b", { reasoning_effort: "none" }),
+    chat: openAiChat(`${url}/v1`, token, env.LOCAL_CHAT_MODEL ?? "gemma4-text", { reasoning_effort: "none" }),
     embed: openAiEmbed(`${url}/v1`, token, "bge-m3"),
   };
 }
