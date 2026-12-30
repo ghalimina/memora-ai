@@ -52,6 +52,7 @@ The app is our own code. It uses open-source packages, listed in `package.json` 
 | --- | --- | --- |
 | [Cohere Transcribe 2.0](https://huggingface.co/CohereLabs/cohere-transcribe-2.0) (compressed: [Q5_K](https://huggingface.co/cstr/cohere-transcribe-2.0-GGUF), run by [CrispASR](https://github.com/CrispStrobe/CrispASR), MIT) | Speech to text on our laptop | Apache 2.0 |
 | [Whisper large-v3-turbo](https://huggingface.co/openai/whisper-large-v3-turbo) | Backup speech to text | MIT |
+| [Whisper large-v3](https://huggingface.co/openai/whisper-large-v3) | Backup speech to text on Groq, when it is switched on | Apache 2.0 |
 | [Gemma 4](https://huggingface.co/google/gemma-4-26B-A4B-it) (26B on Cloudflare, E2B on our PC) | Notes and answers | Apache 2.0 |
 | [gpt-oss-120b](https://huggingface.co/openai/gpt-oss-120b) | Notes and answers on Groq | Apache 2.0 |
 | [bge-m3](https://huggingface.co/BAAI/bge-m3) | Search by meaning | MIT |

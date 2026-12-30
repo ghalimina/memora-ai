@@ -1,6 +1,6 @@
 // Privacy policy and terms, shown both in the app and on the website. Raise the version after any real change:
 // the app then asks for consent again.
-export const POLICY_VERSION = "2026-12-30.3";
+export const POLICY_VERSION = "2026-12-30.4";
 
 export const legal = {
   en: {
