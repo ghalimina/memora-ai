@@ -149,7 +149,7 @@ function groq(env: Env): Provider | null {
   if (!token) return null;
   const base = env.GROQ_API_BASE ?? "https://api.groq.com/openai/v1";
   const chat = openAiChat(base, token, env.GROQ_CHAT_MODEL ?? "openai/gpt-oss-120b", { reasoning_effort: "low" });
-  const transcribe = openAiTranscribe(base, token, "whisper-large-v3-turbo");
+  const transcribe = openAiTranscribe(base, token, env.GROQ_TRANSCRIBE_MODEL ?? "whisper-large-v3-turbo");
   return {
     name: "groq",
     transcribe: async (audio, o, signal) => {
@@ -179,17 +179,19 @@ const FACTORIES: Record<ProviderName, (env: Env) => Provider | null> = { cloudfl
 
 /** `budgetMs` covers all attempts together. Supabase stops a free function after 150 s. */
 export function createAI(env: Env, { budgetMs = 135_000, cloudTimeoutMs = 45_000 } = {}) {
-  const order = (env.AI_ORDER ?? "cloudflare,groq,local").split(",").map((s) => s.trim()).filter(Boolean);
-  const providers = order.map((name) => {
+  const inOrder = (setting: string, value: string) => value.split(",").map((s) => s.trim()).filter(Boolean).map((name) => {
     const make = FACTORIES[name as ProviderName];
-    if (!make) throw new Error(`AI_ORDER: unknown provider "${name}"`);
+    if (!make) throw new Error(`${setting}: unknown provider "${name}"`);
     return make(env);
   }).filter((p): p is Provider => p !== null);
+  const providers = inOrder("AI_ORDER", env.AI_ORDER || "cloudflare,groq,local");
+  // Speech can have its own order, because the most accurate free speech model is not at the first provider.
+  const listeners = env.AI_TRANSCRIBE_ORDER ? inOrder("AI_TRANSCRIBE_ORDER", env.AI_TRANSCRIBE_ORDER) : providers;
 
   async function run<T>(task: "transcribe" | "chat" | "embed", call: (p: Provider, s: AbortSignal) => Promise<T> | undefined, timeoutMs = cloudTimeoutMs): Promise<Result<T>> {
     const attempts: Attempt[] = [];
     const deadline = Date.now() + budgetMs;
-    for (const p of providers) {
+    for (const p of task === "transcribe" ? listeners : providers) {
       if (!p[task]) continue;
       const left = deadline - Date.now();
       if (left < 1000) break;

@@ -76,6 +76,16 @@ test("transcription reads Cloudflare's wrapper and falls back with a file upload
   }
 });
 
+test("speech can have its own order and model", async () => {
+  on(() => ({ body: { text: "أهلا", segments: [] } }));
+  const own = createAI({ ...env, AI_TRANSCRIBE_ORDER: "groq,cloudflare", GROQ_TRANSCRIBE_MODEL: "whisper-large-v3" });
+  assert.equal((await own.transcribe(new Uint8Array([1]), { language: "ar", prompt: "example" })).provider, "groq");
+  assert.match(seen[0].body, /name="model"\r\n\r\nwhisper-large-v3\r\n/);
+  assert.match(seen[0].body, /name="prompt"\r\n\r\nexample/);
+  assert.equal(own.providers[0], "cloudflare", "chat keeps its order");
+  assert.throws(() => createAI({ AI_TRANSCRIBE_ORDER: "grok" }), /AI_TRANSCRIBE_ORDER: unknown provider/);
+});
+
 test("broken JSON and cut-off answers are not accepted", async () => {
   on((u) => u.startsWith("/cf") ? answer("{oops") : u.startsWith("/groq") ? answer("{}", "length") : answer('{"a":1}'));
   const r = await createAI(env).chat(hi, { jsonSchema: { name: "x", schema: {} } });
