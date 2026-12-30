@@ -8,13 +8,13 @@ flow 2-record
 node /tmp/grpc/inject.mjs /tmp/talk.pcm "$ANDROID_HOME/emulator/lib"; sleep 1
 adb shell cmd connectivity airplane-mode enable; sleep 2
 (for i in $(seq 40); do adb shell dumpsys meminfo ai.memora.team4 | grep -E "TOTAL PSS" ; sleep 5; done > "$OUT/memory.txt") &
-flow 3-offline
+T=$(date +%s); flow 3-offline; echo "written $(($(date +%s) - T)) seconds after Finish, with no internet"
 adb shell cmd connectivity airplane-mode disable; sleep 5
 flow 4-notes
 sleep 4
-grep -E '"text"' "$OUT/server.log" | tail -1 | grep -o '"text":\[.*' > "$OUT/text.json"
-node -e 'const t=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8").replace(/^"text":/,"").replace(/\}$/,""));require("fs").writeFileSync(process.argv[2],t.map(x=>x.text).join("\n"));console.log(t.map(x=>`${x.start_ms} [${x.speaker}] ${x.text}`).join("\n"))' "$OUT/text.json" "$OUT/heard.txt"
-node evals/score.mjs "$HERE/talk.txt" "$OUT/heard.txt"; sort -k3 -n "$OUT/memory.txt" | tail -1
+node "$HERE/heard.mjs" "$OUT/server.log" > "$OUT/heard.txt" || exit 1
+cat "$OUT/heard.txt"; node evals/score.mjs "$HERE/talk.txt" "$OUT/heard.txt" 30 || exit 1
+sort -k3 -n "$OUT/memory.txt" | tail -1
 grep "audio/transcriptions" "$OUT/server.log" && { echo "FAIL: audio was sent to a speech service"; exit 1; }
-grep '"files":\[\[' "$OUT/server.log" && { echo "FAIL: audio was uploaded"; exit 1; }
+grep UPLOADED "$OUT/server.log" && { echo "FAIL: audio was uploaded"; exit 1; }
 echo "no audio left the phone"
