@@ -26,7 +26,7 @@ Send by Thursday 31 December 2026, 10:30 Cairo time. The deadline is 12:00. Repl
 > - Connecting Claude: docs/MCP_SETUP.md
 > - Costs, zero, with the free limits: docs/COSTS.md
 > - Store text, icon and screenshots: store/ and apps/mobile/assets/icon.png
-> - A short demo video: docs/demo/memora-demo.mp4
+> - A short demo video: docs/demo/memora-demo.mp4. It shows the web version of the app. The two people in the conversation are computer voices, and the AI answers are real.
 >
 > **Known limits**
 > - [Copy the honest list from "لسه متجربش" in PROGRESS.md, after the last tests.]
