@@ -63,6 +63,10 @@ async function deleteAudio(d: Deps, session: string, chunk: number, path: string
   return true;
 }
 
+/** Shows Whisper the style we expect: punctuation, and English words left in English letters. Tried on Egyptian and mixed speech.
+ * Only for speech known to be Arabic, because with this hint English speech came out as invented Arabic. */
+const ARABIC_HINT = "كلام مصري، وفيه كلمات إنجليزي زي الـ email والـ report.";
+
 export async function transcribe(d: Deps, user: string, session: string, chunk: number) {
   const c = await rpc(d, "claim_chunk", { p_user: user, p_session: session, p_chunk: chunk });
   if (c.state !== "claimed") return { state: c.state as "done" | "busy" };
@@ -75,7 +79,7 @@ export async function transcribe(d: Deps, user: string, session: string, chunk: 
     if (!await quota(d, user, seconds, 0)) throw new AppError("quota_reached", 429);
     charged = seconds;
     const ext = c.path.split(".").pop();
-    const { value } = await d.ai.transcribe(audio, { filename: `audio.${ext}`, language: c.language ?? undefined });
+    const { value } = await d.ai.transcribe(audio, { filename: `audio.${ext}`, language: c.language ?? undefined, ...(c.language === "ar" && { prompt: ARABIC_HINT }) });
     const part = { index: chunk, ranges };
     const heard = value.segments.some((s) => s.text) ? value.segments : ev.estimateSegments(value.text, ranges.reduce((n, r) => n + r.end - r.start, 0) / 1000);
     const segments = heard.filter((s) => !ev.isInvention(s.text)).map((s) => {

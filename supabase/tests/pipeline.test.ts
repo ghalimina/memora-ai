@@ -26,7 +26,7 @@ beforeEach(async () => {
     },
     ai: {
       providers: ["cloudflare"],
-      transcribe: async () => { calls.transcribe++; if (broken) down(); return ok({ text: plainText, segments: said, language: "ar" }); },
+      transcribe: async (_: Uint8Array, o: any) => { calls.transcribe++; calls.hint = o.prompt; if (broken) down(); return ok({ text: plainText, segments: said, language: "ar" }); },
       chat: async (m: any) => { calls.chat++; if (broken) down(); return ok(JSON.stringify(chat(m))); },
       embed: async (t: string[]) => { if (broken) down(); return ok(t.map(vec)); },
     } as any,
@@ -120,6 +120,15 @@ test("the user's own daily limit stops before the AI is called", async () => {
   const id = await record();
   await assert.rejects(transcribe(d, u.user, id, 0), { code: "quota_reached" });
   assert.equal(calls.transcribe, 0);
+});
+
+test("the Arabic hint is sent only when the speech is known to be Arabic", async () => {
+  for (const [language, hint] of [[null, false], ["en", false], ["ar", true]] as const) {
+    const id = await record();
+    await db.query("update sessions set language = $2 where id = $1", [id, language]);
+    await transcribe(d, u.user, id, 0);
+    assert.equal(Boolean(calls.hint), hint, String(language));
+  }
 });
 
 test("the same part is not transcribed twice, and notes wait for every part", async () => {
