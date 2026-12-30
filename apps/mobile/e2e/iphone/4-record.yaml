@@ -1,0 +1,20 @@
+appId: ai.memora.team4
+---
+- launchApp
+- extendedWaitUntil: { visible: "Record", timeout: 30000 }
+- tapOn: "Record"
+- tapOn: "Everyone here knows.*"
+- takeScreenshot: 13-before-recording
+- tapOn: "Start recording"
+- runFlow: { when: { visible: "Allow" }, commands: [{ tapOn: "Allow" }] }
+- extendedWaitUntil: { visible: "0:05", timeout: 30000 }
+- takeScreenshot: 14-recording
+- pressKey: Lock
+- extendedWaitUntil: { visible: "never on screen", timeout: 20000, optional: true }
+- pressKey: Lock
+- launchApp: { stopApp: false }
+- extendedWaitUntil: { visible: "Finish", timeout: 20000 }
+- takeScreenshot: 15-after-lock
+- tapOn: "Finish"
+- waitForAnimationToEnd: { timeout: 20000 }
+- takeScreenshot: 16-after-recording

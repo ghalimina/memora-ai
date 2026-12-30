@@ -1,0 +1,14 @@
+appId: ai.memora.team4
+---
+- launchApp
+- extendedWaitUntil: { visible: "Launch planning", timeout: 30000 }
+- tapOn: "Ask(, tab.*)?"
+- tapOn: "Ask about this workspace"
+- inputText: "When is the launch"
+- takeScreenshot: 10-ask-keyboard
+- tapOn: "Send"
+- extendedWaitUntil: { visible: "The launch is on 10 January.", timeout: 20000 }
+- takeScreenshot: 11-answer
+- tapOn: "Tasks(, tab.*)?"
+- extendedWaitUntil: { visible: "Send the price offer", timeout: 15000 }
+- takeScreenshot: 12-tasks

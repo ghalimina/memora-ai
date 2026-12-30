@@ -1,0 +1,18 @@
+appId: ai.memora.team4
+---
+- launchApp
+- extendedWaitUntil: { visible: "I have an account", timeout: 60000 }
+- takeScreenshot: 01-welcome
+- tapOn: "I have an account"
+- tapOn: "Email"
+- inputText: "sara@example.com"
+- tapOn: "Password"
+- inputText: "a-long-password"
+- takeScreenshot: 02-sign-in
+- pressKey: Enter
+- extendedWaitUntil: { visible: "Before your first recording|Not Now", timeout: 20000 }
+- runFlow: { when: { visible: "Not Now" }, commands: [{ tapOn: "Not Now" }] }
+- takeScreenshot: 03-consent
+- tapOn: "I agree"
+- extendedWaitUntil: { visible: "No memories yet", timeout: 20000 }
+- takeScreenshot: 04-empty

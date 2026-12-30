@@ -1,0 +1,10 @@
+appId: ai.memora.team4
+---
+- launchApp
+- extendedWaitUntil: { visible: "Launch planning", timeout: 30000 }
+- tapOn: "Settings(, tab.*)?"
+- takeScreenshot: 17-settings
+- tapOn: "العربية|Arabic"
+- extendedWaitUntil: { visible: "الذاكرة.*|الإعدادات.*", timeout: 30000 }
+- waitForAnimationToEnd: { timeout: 5000 }
+- takeScreenshot: 18-arabic
