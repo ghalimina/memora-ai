@@ -148,19 +148,22 @@ export async function ask(d: Deps, user: string, a: AskInput): Promise<ev.Answer
     ({ answer, cached } = await cachedAnswer(d.admin, { ...a, historyLength: history.length }, async () => {
       if (!await quota(d, user, 0, 1)) throw new AppError("quota_reached", 429);
       charged = true;
-      const vector = (await d.ai.embed([query])).value[0];
+      // When no search model answers, the words alone are searched. "Not found" could then be wrong, so it becomes "try again".
+      let down: unknown;
+      const vector = await d.ai.embed([query]).then((r) => r.value[0], (e) => { if (!(e instanceof AllProvidersFailed)) throw e; down = e; return null; });
+      const found = (x: ev.Answer) => { if (down && !x.grounded) throw down; return x; };
       const items: ev.ContextItem[] = await rpc(d, "ask_context", {
-        p_user: user, p_workspace: a.workspaceId, p_query: query, p_embedding: JSON.stringify(vector),
+        p_user: user, p_workspace: a.workspaceId, p_query: query, p_embedding: vector && JSON.stringify(vector),
         p_tasks: want.tasks, p_decisions: want.decisions, p_latest: want.latest,
       });
       const useful = ev.relevant(items, query);
-      if (!useful.length) return ev.NOT_FOUND;
+      if (!useful.length) return found(ev.NOT_FOUND);
       const { lines, prompt } = ev.sourceList(useful);
       const raw = await askJson(d, ev.answerPrompt(a.question, prompt, a.localDate, a.language, history), ev.ANSWER_SCHEMA, 1000);
       // Small models sometimes write "not found" together with the right sentence. Whether that sentence answers is then asked on its own.
       const doubted = raw?.found === false ? ev.checkAnswer({ ...raw, found: true }, lines) : ev.NOT_FOUND;
       if (doubted.grounded && (await askJson(d, ev.doubtPrompt(query, doubted), ev.DOUBT_SCHEMA, 60))?.answers === true) return doubted;
-      return ev.checkAnswer(raw, lines);
+      return found(ev.checkAnswer(raw, lines));
     }));
   } catch (e) {
     if (charged) await quota(d, user, 0, -1);

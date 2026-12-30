@@ -232,6 +232,18 @@ test("a failed question gives the allowance back", async () => {
   assert.equal((await as(db, u, "select questions from usage_daily"))[0].questions, 0);
 });
 
+test("when only the search model is down, words still find the answer, and nothing found means try again", async () => {
+  await process(await record());
+  const real = d.ai.embed;
+  d.ai.embed = (async () => { throw new AllProvidersFailed("embed", [{ provider: "cloudflare", reason: "HTTP 500", quota: false }]); }) as any;
+  chat = (m) => ({ found: true, statements: [{ text: "الميزانية خمسين ألف", sources: [Number(/\[(\d+)\] الميزانية/.exec(m.at(-1).content)![1])] }], suggestion: null });
+  assert.equal((await q("الميزانية كام")).grounded, true);
+  await assert.rejects(q("نتيجة ماتش كورة"), { code: "ai_unavailable" });
+  assert.equal((await as(db, u, "select questions from usage_daily"))[0].questions, 1, "the failed question was given back");
+  d.ai.embed = real;
+  assert.equal((await q("نتيجة ماتش كورة")).grounded, false, "the failure was not saved as an answer");
+});
+
 test("suggestions come from late tasks only while they are late", async () => {
   await process(await record());
   const list = async (day: string) => { await as(db, u, "select refresh_suggestions($1)", [day]); return (await as(db, u, "select kind from suggestions where status = 'new'")).length; };
