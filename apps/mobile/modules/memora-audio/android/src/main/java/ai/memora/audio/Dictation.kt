@@ -100,6 +100,7 @@ private fun hear(main: Handler, engine: SpeechRecognizer, bytes: ByteArray, lang
     .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
     .putExtra(RecognizerIntent.EXTRA_LANGUAGE, language)
     .putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
+    .putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
     .putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE, read)
     .putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE_CHANNEL_COUNT, 1)
     .putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE_ENCODING, AudioFormat.ENCODING_PCM_16BIT)
@@ -107,11 +108,13 @@ private fun hear(main: Handler, engine: SpeechRecognizer, bytes: ByteArray, lang
   try {
     onMain(main) {
       engine.setRecognitionListener(object : RecognitionListener {
-        override fun onResults(results: Bundle?) {
-          done.complete(results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()?.trim()?.ifEmpty { null })
-        }
+        private var soFar: String? = null
+        private fun text(results: Bundle?) = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()?.trim()?.ifEmpty { null }
+        // Google's engine often leaves the last message empty and sends the words only in the ones before it.
+        override fun onResults(results: Bundle?) { done.complete(text(results) ?: soFar) }
+        override fun onPartialResults(partialResults: Bundle?) { text(partialResults)?.let { soFar = it } }
         override fun onError(error: Int) {
-          if (error == SpeechRecognizer.ERROR_NO_MATCH || error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT) done.complete(null)
+          if (error == SpeechRecognizer.ERROR_NO_MATCH || error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT) done.complete(soFar)
           else done.completeExceptionally(IOException("speech engine error $error"))
         }
         override fun onReadyForSpeech(params: Bundle?) {}
@@ -119,7 +122,6 @@ private fun hear(main: Handler, engine: SpeechRecognizer, bytes: ByteArray, lang
         override fun onRmsChanged(rmsdB: Float) {}
         override fun onBufferReceived(buffer: ByteArray?) {}
         override fun onEndOfSpeech() {}
-        override fun onPartialResults(partialResults: Bundle?) {}
         override fun onEvent(eventType: Int, params: Bundle?) {}
       })
       engine.startListening(ask)
