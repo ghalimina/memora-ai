@@ -46,6 +46,7 @@ The app is our own code. It uses open-source packages, listed in `package.json` 
 | Model | Used for | Licence |
 | --- | --- | --- |
 | [Whisper large-v3-turbo](https://huggingface.co/openai/whisper-large-v3-turbo) | Speech to text | MIT |
+| [Whisper large-v3](https://huggingface.co/openai/whisper-large-v3) | Speech to text on Groq, when it is switched on | Apache 2.0 |
 | [Gemma 4](https://huggingface.co/google/gemma-4-26B-A4B-it) (26B on Cloudflare, E2B on our PC) | Notes and answers | Apache 2.0 |
 | [gpt-oss-120b](https://huggingface.co/openai/gpt-oss-120b) | Notes and answers on Groq | Apache 2.0 |
 | [bge-m3](https://huggingface.co/BAAI/bge-m3) | Search by meaning | MIT |
