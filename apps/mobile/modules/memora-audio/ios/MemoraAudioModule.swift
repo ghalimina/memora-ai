@@ -1,7 +1,6 @@
 import Accelerate
 import AVFoundation
 import ExpoModulesCore
-import onnxruntime_objc
 
 final class UnreadableAudio: Exception, @unchecked Sendable {
   override var code: String { "unreadable_audio" }
@@ -76,8 +75,7 @@ public class MemoraAudioModule: Module {
     else { throw UnreadableAudio() }
     let input = try self.open(url)
     let format = input.processingFormat
-    let session = try ORTSession(env: ORTEnv(loggingLevel: .warning), modelPath: model, sessionOptions: nil)
-    let outputs = try session.outputNames()
+    let voices = try MemoraVoice(model: model)
     return try times.map { time in
       try autoreleasepool { () -> [Double]? in
         let start = AVAudioFramePosition(time[0] / 1000 * format.sampleRate)
@@ -96,11 +94,7 @@ public class MemoraAudioModule: Module {
           return given ? nil : part
         }
         guard voice.frameLength >= 4_000, let samples = voice.floatChannelData?[0] else { return nil }
-        let data = NSMutableData(bytes: samples, length: Int(voice.frameLength) * MemoryLayout<Float>.size)
-        let audio = try ORTValue(tensorData: data, elementType: .float, shape: [1, NSNumber(value: voice.frameLength)])
-        let result = try session.run(withInputs: ["audio": audio], outputNames: Set(outputs), runOptions: nil)
-        guard let numbers = try result[outputs[0]]?.tensorData() as Data? else { return nil }
-        return numbers.withUnsafeBytes { $0.bindMemory(to: Float.self).map(Double.init) }
+        return try voices.describe(samples, count: Int(voice.frameLength)).map(\.doubleValue)
       }
     }
   }

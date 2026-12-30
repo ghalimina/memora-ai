@@ -8,3 +8,6 @@ ios/
 expo-env.d.ts
 .env
 .env.local
+
+# Downloaded by MemoraAudio.podspec
+modules/memora-audio/ios/onnxruntime/
