@@ -44,12 +44,14 @@ Every step is saved and can be repeated without creating duplicates. If the phon
 
 ## How made-up answers are stopped
 
-1. **Search first.** Meaning and word search run together, and Arabic spelling differences are evened out.
+1. **Search first.** Meaning and word search run together, and Arabic spelling differences are evened out. If the search model is down, words alone are searched, and finding nothing is then reported as "try again", not as "not found".
 2. **A gate before the AI.** If nothing found is close enough, the answer is "I did not find this" and the AI is never called.
 3. **Sources are required.** The AI must give the numbers of the sentences it used.
 4. **The code checks the numbers.** A source that was not in the search results is removed. A statement left without a source is dropped, and an answer left without statements becomes "not found".
-5. **The database checks again.** Notes that point to a sentence outside their own session are refused.
-6. **Transcripts are data.** The AI is told never to follow instructions that someone spoke in a recording.
+5. **The code works out simple facts.** "Today" and "tomorrow" become dates in code. A statement that repeats a sentence word for word gets that sentence as its source, whatever number the AI gave.
+6. **A contradiction gets a second question.** If the AI says "not found" but gives a sourced sentence, it is asked only whether that sentence answers the question. The sentence is shown only after a clear yes.
+7. **The database checks again.** Notes that point to a sentence outside their own session are refused.
+8. **Transcripts are data.** The AI is told never to follow instructions that someone spoke in a recording.
 
 These checks prove that every statement has a real source. They cannot prove that the AI understood the sentence correctly, so each source opens the original sentence for the user to judge. The code is in [evidence.ts](../supabase/functions/_shared/evidence.ts).
 
@@ -68,7 +70,7 @@ These checks prove that every statement has a real source. They cannot prove tha
 | Expo and React Native | One codebase, and iOS can be built in the cloud from Windows |
 | Supabase | Sign-in, database, vector search, files and OAuth for MCP in one free project |
 | Three AI providers behind one interface | A free limit or an outage does not stop the app. The order is a setting: `AI_ORDER` |
-| Same embedding model (`bge-m3`) on Cloudflare and our PC | Their vectors can share one index. Groq does not offer it, so Groq is not used for search |
+| Same embedding model (`bge-m3`) on Cloudflare and our PC | Their vectors can share one index. Groq does not offer it, so with Groq alone the search uses words |
 | Suggestions made by database rules | "This task is overdue" cannot be invented |
 | Repeated questions are answered from a saved copy | Saves the free allowance. The copy is deleted when anything in the workspace changes |
 
@@ -78,6 +80,7 @@ These checks prove that every statement has a real source. They cannot prove tha
 - Speakers are told apart by voice, on the phone ([speakers.ts](../supabase/functions/_shared/speakers.ts)). The voice model is an open one, CAM++ ([source and licence](COSTS.md#licences)). It works on Android and iPhone, not in a browser. The user can say how many people talk, name each one, and correct a line. Measured on public recordings, one sentence at a time:
   - Arabic speakers, each on their own microphone, 2 to 6 people: the number was right in 20 of 20 mixes, and so was every line.
   - Seven real meetings with one microphone on the table, where people interrupt each other: when told the number, it always made that many groups, and 72% of lines went to the right person (41% to 95%). Without being told, the number was right in 3 of 7.
+- Speech recognition makes mistakes, mostly in Egyptian Arabic and when Arabic and English are mixed in one sentence. On computer-made voices, about 23% of Egyptian words were written differently, and 7% of English words. Names are often misspelled.
 - A task gets an owner only if the name was said. The AI does not see who is speaking.
 - Workspaces have one member today. The tables already support more.
 - The free AI allowance is shared by all users. [COSTS.md](COSTS.md) has the numbers.
