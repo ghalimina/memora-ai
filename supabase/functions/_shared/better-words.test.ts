@@ -17,5 +17,8 @@ test("anything else keeps what was there", () => {
   assert.equal(betterWords("التصميم خلص", "التصميم خلص"), null);
   assert.equal(betterWords("قررنا إن الإطلاق يوم الأحد", "هات الشاي يا محمد لو سمحت"), null, "it heard the room");
   assert.equal(betterWords("خلينا نخلص موضوع إطلاق الموقع الجديد النهارده", "خلينا نخلص"), null, "it stopped half-way");
+  assert.equal(betterWords("لسه ما قررناش حاجة في الإعلانات", "لسه هو مقرر نشر حاجه في الاعلانات"), null, "the meaning turned around");
+  assert.equal(betterWords("والميزانية 50 ألف جنيه", "والميزانية 15 ألف جنيه"), null, "another number");
+  assert.equal(betterWords("ومش هنزود عليها", "ومشاه زود عليها"), null);
   assert.equal(betterWords("الـ design review يوم الاثنين", "الديزاين ريفيو يوم الاثنين"), null, "English stays in English");
 });
