@@ -29,7 +29,7 @@ class TestActivity : Activity() {
           val file = File(cacheDir, "$name.m4a")
           assets.open("$name.m4a").use { from -> file.outputStream().use { from.copyTo(it) } }
           val lines = JSONArray(assets.open("$name.json").use { it.readBytes().decodeToString() })
-          val times = List(lines.length()) { i -> lines.getJSONObject(i).let { listOf(it.getDouble("start") * 1000, it.getDouble("end") * 1000) } }
+          val times = List(lines.length()) { i -> lines.getJSONObject(i).let { listOf(maxOf(0.0, it.getDouble("start") * 1000 - 120), it.getDouble("end") * 1000 + 120) } }
           val began = System.currentTimeMillis()
           dictate(this, Uri.fromFile(file), times, "ar-EG").forEachIndexed { i, text -> say("RESULT $name $i ${text ?: "<null>"}") }
           say("took $name ${System.currentTimeMillis() - began} ms")
