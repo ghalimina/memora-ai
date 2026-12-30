@@ -4,9 +4,9 @@ appId: ai.memora.team4
 - extendedWaitUntil: { visible: "I have an account", timeout: 60000 }
 - takeScreenshot: 01-welcome
 - tapOn: "I have an account"
-- tapOn: "Email"
+- tapOn: { point: "50%,22%" } # the Email field. The words above it have the same name
 - inputText: "sara@example.com"
-- tapOn: "Password"
+- tapOn: { point: "50%,33%" } # the Password field
 - inputText: "a-long-password"
 - takeScreenshot: 02-sign-in
 - pressKey: Enter

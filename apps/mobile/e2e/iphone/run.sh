@@ -28,6 +28,7 @@ echo "phone files: $FILES"
 xcrun simctl launch "$PHONE" $ID; sleep 12; xcrun simctl io "$PHONE" screenshot "$OUT/00-first-open.png"
 for FLOW in "$HERE"/*.yaml; do
   NAME=$(basename "$FLOW" .yaml)
+  [ -f "$OUT/failed-1-sign-in.png" ] && echo "SKIP $NAME" && continue # nothing works without signing in
   (cd "$OUT" && maestro --device "$PHONE" test --debug-output "$OUT/debug-$NAME" --flatten-debug-output "$FLOW") > "$OUT/$NAME.log" 2>&1 && echo "PASS $NAME" || { echo "FAIL $NAME"; tail -25 "$OUT/$NAME.log"; xcrun simctl io "$PHONE" screenshot "$OUT/failed-$NAME.png"; maestro --device "$PHONE" hierarchy > "$OUT/failed-$NAME.json" 2>/dev/null; }
 done | tee "$OUT/summary.txt"
 sleep 11
