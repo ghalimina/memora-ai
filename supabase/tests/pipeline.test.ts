@@ -202,6 +202,17 @@ test("an answer with a made-up source, or none, is refused", async () => {
   }
 });
 
+test("an answer that contradicts itself is asked once more, and never turned into a yes here", async () => {
+  await process(await record());
+  const no = { found: false, statements: [{ text: "الميزانية خمسين ألف", sources: [1] }], suggestion: null };
+  let left = [no, { ...no, found: true }];
+  chat = () => left.shift()!;
+  let before = calls.chat;
+  assert.deepEqual([(await q("الميزانية بقت كام")).grounded, calls.chat - before], [true, 2]);
+  left = [no, no, { ...no, found: true }]; before = calls.chat;
+  assert.deepEqual([(await q("الميزانية هتبقى كام")).grounded, calls.chat - before], [false, 2]);
+});
+
 test("an unrelated question, or the other workspace, never reaches the AI", async () => {
   await process(await record());
   const before = calls.chat;
