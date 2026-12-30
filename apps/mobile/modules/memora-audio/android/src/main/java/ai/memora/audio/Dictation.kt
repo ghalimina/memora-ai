@@ -14,6 +14,7 @@ import android.speech.RecognitionListener
 import android.speech.RecognitionService
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
+import android.util.Log
 import androidx.annotation.RequiresApi
 import java.io.File
 import java.io.IOException
@@ -65,6 +66,7 @@ internal fun dictate(context: Context, uri: Uri, times: List<List<Double>>, lang
           result[i] = hear(main, engine!!, bytes, language)
           failures = 0
         } catch (e: Exception) {
+          Log.w("MemoraAudio", "dictation: ${e.message ?: e.javaClass.simpleName}") // only the engine's error, never what was said
           if (++failures == MAX_FAILURES) break
         }
       }
