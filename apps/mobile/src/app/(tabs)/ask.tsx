@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ComponentRef } from "react";
-import { KeyboardAvoidingView, Platform, ScrollView, TextInput, View } from "react-native";
+import { ScrollView, TextInput, View } from "react-native";
 import type { Answer, Citation } from "../../../../../supabase/functions/_shared/evidence.ts";
 import { facts, formatDate, localDate, useT, type Key } from "@/lib/i18n";
 import { useApp, useLoad } from "@/lib/session";
@@ -35,7 +35,7 @@ export default function Ask() {
   const bubble = (q: string) => <View style={{ alignSelf: "flex-end", maxWidth: "85%", backgroundColor: C.raised, borderRadius: 16, paddingHorizontal: 14, paddingVertical: 10 }}><T content={q} /></View>;
   return (
     <Screen scroll={false}>
-      <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : undefined} style={{ flex: 1 }}>
+      <View style={{ flex: 1 }}>
         <ScrollView ref={scroll} onContentSizeChange={() => scroll.current?.scrollToEnd({ animated: false })} keyboardShouldPersistTaps="handled" contentContainerStyle={{ padding: 20, gap: 18, flexGrow: 1 }}>
           <Header title={t("ask")}>{messages.length ? <IconButton name="trash-outline" label={t("clearChat")} onPress={() => setAsking(true)} /> : null}<WorkspaceSwitch /></Header>
           {chat.data && !messages.length && !pending ? (
@@ -56,7 +56,7 @@ export default function Ask() {
             style={[S.input, { flex: 1, maxHeight: 130, textAlign: isRtl(text, rtl) ? "right" : "left" }]} />
           <IconButton name={rtl ? "arrow-back-circle" : "arrow-forward-circle"} size={34} label={t("send")} color={text.trim() && !pending ? C.accent : C.line} onPress={() => send()} />
         </View>
-      </KeyboardAvoidingView>
+      </View>
       <Confirm open={asking} onClose={() => setAsking(false)} title={t("clearChat")} info={t("clearChatConfirm")} action={t("clearChat")} onConfirm={async () => { const r = await supabase.from("chat_messages").delete().eq("workspace_id", workspace!.id); if (r.error) throw r.error; chat.reload(); }} />
     </Screen>
   );

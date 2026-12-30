@@ -1,5 +1,5 @@
-import { useState, type ComponentProps, type ReactNode } from "react";
-import { ActivityIndicator, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View, type StyleProp, type TextInputProps, type TextProps, type ViewStyle } from "react-native";
+import { useEffect, useRef, useState, type ComponentProps, type ComponentRef, type ReactNode } from "react";
+import { ActivityIndicator, Keyboard, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View, type StyleProp, type TextInputProps, type TextProps, type ViewStyle } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import Ionicons from "@expo/vector-icons/Ionicons";
 import { clock, facts, useT } from "./i18n";
@@ -25,14 +25,30 @@ export function Icon({ name, size = 22, color = C.soft }: { name: IconName; size
   return <Ionicons name={name} size={size} color={color} accessible={false} />;
 }
 
+/** Keeps its content above the keyboard. Android no longer moves the screen by itself, so without this the keyboard covers what is being typed. */
+export function KeyboardRoom({ children, style }: { children: ReactNode; style?: StyleProp<ViewStyle> }) {
+  const view = useRef<ComponentRef<typeof View>>(null), keyboardTop = useRef<number | null>(null), [covered, setCovered] = useState(0);
+  const measure = () => {
+    if (keyboardTop.current === null) return setCovered(0);
+    view.current?.measureInWindow((_x, y, _width, height) => { if (keyboardTop.current !== null) setCovered(Math.max(0, Math.round(y + height - keyboardTop.current))); });
+  };
+  useEffect(() => {
+    if (Platform.OS === "web") return;
+    const [show, hide] = Platform.OS === "ios" ? ["keyboardWillShow", "keyboardWillHide"] as const : ["keyboardDidShow", "keyboardDidHide"] as const;
+    const listeners = [Keyboard.addListener(show, (e) => { keyboardTop.current = e.endCoordinates.screenY; measure(); }), Keyboard.addListener(hide, () => { keyboardTop.current = null; measure(); })];
+    return () => listeners.forEach((l) => l.remove());
+  }, []);
+  return <View ref={view} onLayout={measure} collapsable={false} style={[{ flex: 1 }, style]}><View style={{ flex: 1, paddingBottom: covered }}>{children}</View></View>;
+}
+
 export function Screen({ children, scroll = true, edges = ["top"], footer, style }: { children: ReactNode; scroll?: boolean; edges?: ("top" | "bottom")[]; footer?: ReactNode; style?: StyleProp<ViewStyle> }) {
   return (
-    <SafeAreaView edges={edges} style={{ flex: 1, backgroundColor: C.bg }}>
+    <KeyboardRoom style={{ backgroundColor: C.bg }}><SafeAreaView edges={edges} style={{ flex: 1, backgroundColor: C.bg }}>
       {scroll
-        ? <ScrollView contentContainerStyle={[{ padding: 20, paddingBottom: 40, gap: 16 }, style]} keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets>{children}</ScrollView>
+        ? <ScrollView contentContainerStyle={[{ padding: 20, paddingBottom: 40, gap: 16 }, style]} keyboardShouldPersistTaps="handled">{children}</ScrollView>
         : <View style={[{ flex: 1 }, style]}>{children}</View>}
       {footer}
-    </SafeAreaView>
+    </SafeAreaView></KeyboardRoom>
   );
 }
 
@@ -134,12 +150,12 @@ export function Header({ title, onBack, children }: { title?: string; onBack?: (
 export function Sheet({ open, onClose, title, children }: { open: boolean; onClose: () => void; title: string; children: ReactNode }) {
   const { t } = useT();
   return (
-    <Modal visible={open} transparent animationType="fade" onRequestClose={onClose}>
+    <Modal visible={open} transparent animationType="fade" onRequestClose={onClose}><KeyboardRoom>
       <Pressable accessibilityLabel={t("cancel")} style={{ flex: 1, backgroundColor: "#000a" }} onPress={onClose} />
-      <SafeAreaView edges={["bottom"]} style={{ backgroundColor: C.card, borderTopLeftRadius: 20, borderTopRightRadius: 20, maxHeight: "85%" }}>
-        <ScrollView keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets contentContainerStyle={{ padding: 20, gap: 14 }}><T size="heading" accessibilityRole="header">{title}</T>{children}</ScrollView>
+      <SafeAreaView edges={["bottom"]} style={{ backgroundColor: C.card, borderTopLeftRadius: 20, borderTopRightRadius: 20, maxHeight: "85%", flexShrink: 1 }}>
+        <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ padding: 20, gap: 14 }}><T size="heading" accessibilityRole="header">{title}</T>{children}</ScrollView>
       </SafeAreaView>
-    </Modal>
+    </KeyboardRoom></Modal>
   );
 }
 export function Confirm({ open, onClose, title, info, action, onConfirm, disabled, children }: { open: boolean; onClose: () => void; title: string; info?: string; action: string; onConfirm: () => Promise<unknown> | unknown; disabled?: boolean; children?: ReactNode }) {
