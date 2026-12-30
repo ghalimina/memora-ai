@@ -28,6 +28,10 @@ cd android
 
 The APK is in `android/app/build/outputs/apk/release/`. This build is signed with a test key. It is fine for testing and not for Google Play.
 
+### Android, without a computer that can build it
+
+Start the `android-release` workflow on Codemagic, from the same [codemagic.yaml](../codemagic.yaml) as iPhone. It makes an APK signed with a test key.
+
 ### Android, for the store
 
 `npx eas-cli build --profile production -p android` makes a signed AAB. EAS keeps the signing key.
