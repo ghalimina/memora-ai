@@ -17,5 +17,5 @@ appId: ai.memora.team4
 - takeScreenshot: 03-consent
 - runFlow: { when: { visible: "Save Password.*" }, commands: [{ tapOn: "Not Now" }] }
 - tapOn: "I agree"
-- extendedWaitUntil: { visible: "No memories yet", timeout: 30000 }
-- takeScreenshot: 04-empty
+- extendedWaitUntil: { visible: "Launch planning", timeout: 30000 }
+- takeScreenshot: 04-memories

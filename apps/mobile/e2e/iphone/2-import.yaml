@@ -10,9 +10,9 @@ appId: ai.memora.team4
 - tapOn: "Everyone in this recording knew.*"
 - takeScreenshot: 07-import
 - tapOn: "Add this file"
-- extendedWaitUntil: { visible: "Launch planning", timeout: 90000 }
+- extendedWaitUntil: { visible: "From the phone", timeout: 90000 }
 - takeScreenshot: 08-memories
-- tapOn: "Launch planning"
+- tapOn: "From the phone"
 - extendedWaitUntil: { visible: "Launch on 10 January", timeout: 15000 }
 - assertVisible: "Audio deleted.*"
 - takeScreenshot: 09-notes
