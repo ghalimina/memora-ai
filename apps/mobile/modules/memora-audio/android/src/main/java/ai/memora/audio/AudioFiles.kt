@@ -170,12 +170,12 @@ private fun copyAac(extractor: MediaExtractor, format: MediaFormat, dir: File, c
   var muxer: MediaMuxer? = null
   var open = -1
   var outUs = 0L
-  var lastUs = -1L
+  var lastUs: Long? = null
   try {
     while (true) {
+      if (extractor.sampleTrackIndex < 0) break // the end. The time cannot tell: many M4A files start a little below zero
       val timeUs = extractor.sampleTime
-      if (timeUs < 0) break
-      val keep = cursor.keeps(timeUs / 1000.0)
+      val keep = cursor.keeps(maxOf(timeUs, 0L) / 1000.0)
       if (cursor.finished) break
       if (keep) {
         if (open != cursor.chunk) {
@@ -186,10 +186,10 @@ private fun copyAac(extractor: MediaExtractor, format: MediaFormat, dir: File, c
           muxer = MediaMuxer(file.path, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4).apply { addTrack(format); start() }
           files[open] = file
           outUs = 0
-          lastUs = -1
+          lastUs = null
         }
         // Frames that follow each other keep their spacing. After a cut, the next one follows directly.
-        if (lastUs >= 0) outUs += (timeUs - lastUs).takeIf { it in 1..(frameUs * 3) } ?: frameUs
+        lastUs?.let { last -> outUs += (timeUs - last).takeIf { it in 1..(frameUs * 3) } ?: frameUs }
         lastUs = timeUs
         info.set(0, extractor.readSampleData(buffer, 0), outUs, MediaCodec.BUFFER_FLAG_KEY_FRAME)
         muxer!!.writeSampleData(0, buffer, info)
