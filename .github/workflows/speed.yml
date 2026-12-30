@@ -1,0 +1,20 @@
+name: speed
+on: { push: { branches: [speed-test] } }
+permissions: { contents: read }
+jobs:
+  try:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          (curl -fsSL -o /tmp/m.gguf https://huggingface.co/cstr/cohere-transcribe-2.0-nano-GGUF/resolve/e6ea048e799a67d0d41085ccb48d72f34a6aaecb/cohere-transcribe-2-nano-q5_k.gguf) &
+          sudo apt-get update -qq; sudo apt-get install -y -qq ffmpeg libomp-dev >/dev/null
+          ffmpeg -v error -y -i apps/mobile/e2e/phone-speech/talk.m4a -t 30 -ar 16000 -ac 1 -bitexact /tmp/talk.wav
+          S=apps/mobile/modules/memora-audio/speech; export CC=clang CXX=clang++
+          sed -i 's/BUILD_SHARED_LIBS GGML_NATIVE GGML_OPENMP/BUILD_SHARED_LIBS GGML_NATIVE/' $S/CMakeLists.txt
+          # the emulator's settings, then a normal computer's
+          cmake -S $S -B /tmp/sse -DGGML_OPENMP=ON -DGGML_SSE42=ON -DGGML_AVX=OFF -DGGML_AVX2=OFF -DGGML_FMA=OFF -DGGML_F16C=OFF -DGGML_BMI2=OFF >/dev/null; cmake --build /tmp/sse -j 4 >/dev/null 2>&1
+          cmake -S $S -B /tmp/avx -DGGML_OPENMP=ON -DGGML_AVX2=ON -DGGML_FMA=ON -DGGML_F16C=ON >/dev/null; cmake --build /tmp/avx -j 4 >/dev/null 2>&1
+          wait; nproc
+          for b in sse avx; do for t in 2 4; do echo "== $b threads $t"; timeout 150 $(find /tmp/$b -name speech-test -type f) /tmp/m.gguf /tmp/talk.wav $t 2>&1 >/dev/null | grep "of sound" || echo "over 150s"; done; done
