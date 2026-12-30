@@ -5,7 +5,7 @@ major_version = 17
 
 [auth]
 # The consent page is served here. No slash at the end, or its path breaks.
-site_url = "http://localhost:3000"
+site_url = "https://memora-ai-team4.pages.dev"
 additional_redirect_urls = ["memora://auth"]
 minimum_password_length = 10
 
