@@ -1,7 +1,13 @@
 // The local test server for the iPhone simulator, with one account and fixed AI answers.
 // Real: the database rules, the server code, and everything on the phone. Simulated: sign-in, file storage and AI.
+import http from "node:http";
 import { startStack } from "../../../../supabase/tests/stack.ts";
 
+const emit = http.Server.prototype.emit;
+http.Server.prototype.emit = function (this: http.Server, name: string, ...a: any[]) {
+  if (name === "request") a[1].on("finish", () => { if (!a[0].url.startsWith("/ai/") && a[0].method !== "HEAD") console.log(new Date().toISOString(), a[0].method, a[0].url.split("?")[0], a[1].statusCode); });
+  return emit.call(this, name, ...a);
+} as any;
 const stack = await startStack(54999);
 await stack.addUser("sara@example.com", "a-long-password");
 stack.ai.transcript = [

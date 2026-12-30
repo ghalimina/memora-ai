@@ -1,0 +1,8 @@
+appId: ai.memora.team4
+---
+- launchApp
+- extendedWaitUntil: { visible: "Before your first recording|No memories yet", timeout: 40000 }
+- takeScreenshot: 03b-after-reopening
+- runFlow: { when: { visible: "I agree" }, commands: [{ tapOn: "I agree" }] }
+- extendedWaitUntil: { visible: "No memories yet", timeout: 20000 }
+- takeScreenshot: 04-empty
