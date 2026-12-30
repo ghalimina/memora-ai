@@ -202,15 +202,19 @@ test("an answer with a made-up source, or none, is refused", async () => {
   }
 });
 
-test("an answer that contradicts itself is asked once more, and never turned into a yes here", async () => {
+test("when the AI says not found but gives the sentence, that sentence is checked on its own", async () => {
   await process(await record());
-  const no = { found: false, statements: [{ text: "الميزانية خمسين ألف", sources: [1] }], suggestion: null };
-  let left = [no, { ...no, found: true }];
-  chat = () => left.shift()!;
-  let before = calls.chat;
-  assert.deepEqual([(await q("الميزانية بقت كام")).grounded, calls.chat - before], [true, 2]);
-  left = [no, no, { ...no, found: true }]; before = calls.chat;
-  assert.deepEqual([(await q("الميزانية هتبقى كام")).grounded, calls.chat - before], [false, 2]);
+  const lines = (m: any) => Number(/\[(\d+)\] الميزانية/.exec(m.at(-1).content)![1]);
+  let answers = true, source = 0, seen = "";
+  chat = (m) => { if (m.at(-1).content.includes("<lines>")) { seen = m.at(-1).content; return { answers }; }
+    return { found: false, statements: [{ text: "الميزانية خمسين ألف", sources: [source || lines(m)] }], suggestion: null }; };
+  const yes = await q("الميزانية بقت كام");
+  assert.deepEqual([yes.grounded, yes.statements.length], [true, 1]);
+  assert.match(seen, /الميزانية بقت كام[\s\S]*<lines>\nالميزانية/);
+  answers = false;
+  assert.deepEqual((({ grounded, statements }) => [grounded, statements])(await q("الميزانية هتبقى كام")), [false, []]);
+  answers = true; source = 999; const before = calls.chat;
+  assert.deepEqual([(await q("الميزانية كانت كام")).grounded, calls.chat - before], [false, 1]);
 });
 
 test("an unrelated question, or the other workspace, never reaches the AI", async () => {
@@ -248,9 +252,13 @@ test("the code works out tomorrow, and finds the line that was quoted", () => {
   assert.equal(task("2027-01-04"), "2027-01-01", "a wrong day is corrected");
   assert.equal(task(null), null, "a day is never added");
   const lines = ["صباح الخير يا كريم", "إحنا قررنا إن الإطلاق يوم الأحد"].map((quote, i) => ({ segment_id: String(i), quote })) as any;
-  const cited = (text: string) => checkAnswer({ found: true, statements: [{ text, sources: [1] }] }, lines).statements[0].citations.map((c) => c.segment_id);
+  const cited = (text: string, sources = [1]) => checkAnswer({ found: true, statements: [{ text, sources }] }, lines).statements[0].citations.map((c) => c.segment_id);
   assert.deepEqual(cited("احنا قررنا ان الاطلاق يوم الأحد."), ["1"]);
   assert.deepEqual(cited("الإطلاق يوم الأحد"), ["0"], "only a full quote moves the source");
+  assert.deepEqual(cited("إحنا قررنا إن الإطلاق يوم الأحد", [1, 2]), ["1"], "a line that adds nothing is dropped");
+  assert.deepEqual(cited("كريم قال صباح الخير، وإحنا قررنا إن الإطلاق يوم الأحد", [1, 2]), ["0", "1"], "a line that adds something stays");
+  lines.push({ segment_id: "2", quote: "والميزانية خمسين ألف جنيه" });
+  assert.deepEqual(cited("الميزانية خمسين ألف جنيه", [1, 3]), ["2"], "a leading and does not hide the quote");
 });
 
 test("small helpers", () => {

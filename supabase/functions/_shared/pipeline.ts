@@ -156,10 +156,10 @@ export async function ask(d: Deps, user: string, a: AskInput): Promise<ev.Answer
       const useful = ev.relevant(items, query);
       if (!useful.length) return ev.NOT_FOUND;
       const { lines, prompt } = ev.sourceList(useful);
-      const askOnce = () => askJson(d, ev.answerPrompt(a.question, prompt, a.localDate, a.language, history), ev.ANSWER_SCHEMA, 1000);
-      let raw = await askOnce();
-      // "Not found" together with a sourced sentence contradicts itself, so the AI is asked once more. The second answer is final.
-      if (raw?.found === false && raw.statements?.length) raw = await askOnce();
+      const raw = await askJson(d, ev.answerPrompt(a.question, prompt, a.localDate, a.language, history), ev.ANSWER_SCHEMA, 1000);
+      // Small models sometimes write "not found" together with the right sentence. Whether that sentence answers is then asked on its own.
+      const doubted = raw?.found === false ? ev.checkAnswer({ ...raw, found: true }, lines) : ev.NOT_FOUND;
+      if (doubted.grounded && (await askJson(d, ev.doubtPrompt(query, doubted), ev.DOUBT_SCHEMA, 60))?.answers === true) return doubted;
       return ev.checkAnswer(raw, lines);
     }));
   } catch (e) {

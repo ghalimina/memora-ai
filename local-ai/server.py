@@ -87,8 +87,8 @@ async def forward(request: Request, path: str):
     body["stream"] = False
     async with busy, httpx.AsyncClient(timeout=130) as client:
         try:
-            if whisper.model.model_is_loaded:  # makes room for the other models, which are slow when they only half fit
-                await asyncio.to_thread(whisper.model.unload_model)
+            if whisper.model.model_is_loaded:  # makes room for the other models, which are slow when they only half fit. It waits in RAM, so it is back in seconds
+                await asyncio.to_thread(whisper.model.unload_model, True)
             r = await client.post(OLLAMA + path, json=body)
         except httpx.HTTPError:
             raise HTTPException(503, "model server unavailable")
