@@ -1,0 +1,38 @@
+# The speech program with the phones' own settings, on an ARM computer and on a Mac. Start it by hand, or push to speech-program-test.
+# A Mac minute counts as ten of the free 2,000 a month.
+name: speech-program
+on: { workflow_dispatch: , push: { branches: [speech-program-test] } }
+permissions: { contents: read }
+jobs:
+  try:
+    strategy: { fail-fast: false, matrix: { os: [ubuntu-24.04-arm, macos-15] } }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build
+        run: |
+          S=apps/mobile/modules/memora-audio/speech
+          [ "$(uname)" = Linux ] && export CC=clang CXX=clang++
+          cmake -S $S -B /tmp/b >/tmp/cmake.log && cmake --build /tmp/b -j 4 >>/tmp/cmake.log 2>&1 || { tail -40 /tmp/cmake.log; exit 1; }
+          grep -i "march\|SYSTEM_ARCH" /tmp/cmake.log
+      - name: Build for iPhones
+        if: runner.os == 'macOS'
+        run: |
+          bash apps/mobile/modules/memora-audio/speech/build-ios.sh /tmp/ios
+          find /tmp/ios -name '*.a' -exec ls -l {} \; -exec lipo -info {} \;
+          nm -gU /tmp/ios/memora_speech.xcframework/ios-arm64/libmemora_speech.a 2>/dev/null | grep memora_speech
+          xcrun --sdk iphonesimulator clang++ -target arm64-apple-ios16.4-simulator -fobjc-arc -framework Foundation -c apps/mobile/modules/memora-audio/ios/MemoraSpeech.mm -o /tmp/speech.o
+      - name: Try the model
+        run: |
+          cd apps/mobile/e2e/phone-speech
+          curl -fsSL -o /tmp/m.gguf https://huggingface.co/cstr/cohere-transcribe-2.0-nano-GGUF/resolve/e6ea048e799a67d0d41085ccb48d72f34a6aaecb/cohere-transcribe-2-nano-q5_k.gguf
+          if [ "$(uname)" = Linux ]; then sudo apt-get update -qq; sudo apt-get install -y -qq ffmpeg >/dev/null; ffmpeg -v error -y -i talk.m4a -ar 16000 -ac 1 -bitexact /tmp/talk.wav
+          else python3 - <<'P'
+          import subprocess, wave
+          subprocess.run(["afconvert", "talk.m4a", "/tmp/a.wav", "-d", "LEI16@16000", "-c", "1", "-f", "WAVE"], check=True)
+          a = wave.open("/tmp/a.wav"); b = wave.open("/tmp/talk.wav", "wb"); b.setparams(a.getparams()); b.writeframes(a.readframes(a.getnframes()))
+          P
+          fi
+          $(find /tmp/b -name speech-test -type f | head -1) /tmp/m.gguf /tmp/talk.wav > /tmp/out.txt
+          head -1 /tmp/out.txt > /tmp/text.txt; cat /tmp/text.txt; node "$GITHUB_WORKSPACE/evals/score.mjs" talk.txt /tmp/text.txt

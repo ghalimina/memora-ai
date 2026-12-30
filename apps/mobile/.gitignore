@@ -11,3 +11,4 @@ expo-env.d.ts
 
 # Downloaded by MemoraAudio.podspec
 modules/memora-audio/ios/onnxruntime/
+modules/memora-audio/ios/speech/

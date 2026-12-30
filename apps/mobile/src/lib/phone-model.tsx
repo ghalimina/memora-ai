@@ -63,6 +63,8 @@ export async function hearOnPhone(wav: string, language: string | null): Promise
   const [text, ...lines] = (await audio!.hear!(model().uri, wav, language ?? "auto")).split("\n");
   const words = lines.map((l) => l.split("\t")).map(([start, end, word]) => ({ start: Math.max(0, Number(start)), end: Math.max(Number(start), Number(end)), word }));
   if (text.trim() && !words.length) throw new Error("no times"); // the server's models give times, and every sentence needs one
+  // Nobody says seven words a second. A model that repeats itself does, and then the server does it.
+  if (words.length > 20 && words.length > 7 * Math.max(...words.map((w) => w.end))) throw new Error("not speech");
   return wordsToSegments(words);
 }
 export const restPhone = () => audio?.stopHearing?.().catch(() => {});

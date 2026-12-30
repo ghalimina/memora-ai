@@ -22,6 +22,16 @@ unless File.exist?(File.join(onnx, ONNX_VERSION))
   end
 end
 
+# The speech model's program, built from ../speech. Built again only when that source changes.
+speech = File.join(__dir__, '..', 'speech')
+built = File.join(__dir__, 'speech')
+source = Digest::SHA256.hexdigest(Dir.glob(File.join(speech, '**', '*')).select { |f| File.file?(f) }.sort.map { |f| Digest::SHA256.file(f).hexdigest }.join)
+unless File.exist?(File.join(built, source))
+  system('which', 'cmake', out: File::NULL) || raise('CMake is needed for the speech model: brew install cmake')
+  system('bash', File.join(speech, 'build-ios.sh'), built) || raise('The speech program could not be built')
+  FileUtils.touch(File.join(built, source))
+end
+
 Pod::Spec.new do |s|
   s.name           = 'MemoraAudio'
   s.version        = '1.0.0'
@@ -35,11 +45,11 @@ Pod::Spec.new do |s|
   s.source         = { git: '' }
   s.static_framework = true
   s.dependency 'ExpoModulesCore'
-  s.vendored_frameworks = 'onnxruntime/onnxruntime.xcframework'
+  s.vendored_frameworks = 'onnxruntime/onnxruntime.xcframework', 'speech/memora_speech.xcframework'
   s.libraries      = 'c++'
   s.weak_frameworks = 'CoreML'
   s.resource_bundles = { 'MemoraVoice' => ['model/voice.onnx'] }
   s.source_files   = '*.{h,mm,swift}'
-  s.public_header_files = 'MemoraVoice.h'
+  s.public_header_files = 'MemoraVoice.h', 'MemoraSpeech.h'
   s.pod_target_xcconfig = { 'DEFINES_MODULE' => 'YES', 'SWIFT_COMPILATION_MODE' => 'wholemodule', 'CLANG_CXX_LANGUAGE_STANDARD' => 'c++20' }
 end

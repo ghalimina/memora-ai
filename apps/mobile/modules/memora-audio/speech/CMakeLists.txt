@@ -12,7 +12,7 @@ foreach(off BUILD_SHARED_LIBS GGML_NATIVE GGML_OPENMP GGML_BLAS GGML_METAL GGML_
   set(${off} OFF CACHE BOOL "" FORCE)
 endforeach()
 set(GGML_CPU ON CACHE BOOL "" FORCE)
-if(ANDROID_ABI STREQUAL "arm64-v8a")
+if(IOS OR CMAKE_SYSTEM_PROCESSOR MATCHES "arm64|aarch64")
   set(GGML_CPU_ARM_ARCH "armv8.2-a+dotprod" CACHE STRING "" FORCE) # phones from about 2018. The app checks for it before use
 elseif(ANDROID_ABI STREQUAL "x86_64")
   foreach(on GGML_SSE42 GGML_AVX GGML_AVX2 GGML_FMA GGML_F16C GGML_BMI2) # emulators only
@@ -28,6 +28,9 @@ if(ANDROID)
   add_library(memora_speech SHARED jni.cpp)
   target_link_libraries(memora_speech PRIVATE cohere_v2 log)
   target_link_options(memora_speech PRIVATE -Wl,--gc-sections -Wl,-z,max-page-size=16384)
+elseif(IOS)
+  add_library(memora_speech STATIC ios.cpp) # build-ios.sh joins it with the libraries above
+  target_link_libraries(memora_speech PRIVATE cohere_v2)
 else()
   add_executable(speech-test test.cpp)
   target_link_libraries(speech-test PRIVATE cohere_v2)

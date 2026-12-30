@@ -7,7 +7,16 @@ final class UnreadableAudio: Exception, @unchecked Sendable {
   override var reason: String { "This audio file cannot be read" }
 }
 
+final class SpeechFailed: Exception, @unchecked Sendable {
+  override var code: String { "speech_failed" }
+  override var reason: String { "This phone could not turn the audio into text" }
+}
+
 public class MemoraAudioModule: Module {
+  /** The speech model is used and freed on this queue only, one part at a time. */
+  private let speechQueue = DispatchQueue(label: "ai.memora.audio.speech", qos: .userInitiated)
+  private var speech: MemoraSpeech?
+
   public func definition() -> ModuleDefinition {
     Name("MemoraAudio")
 
@@ -73,6 +82,23 @@ public class MemoraAudioModule: Module {
       }
       return results
     }
+
+    Function("canHear") { MemoraSpeech.supported() }
+
+    AsyncFunction("hear") { (model: URL, wav: URL, language: String) -> String in
+      let file = try self.open(wav)
+      guard file.processingFormat.sampleRate == 16_000, file.length <= 600 * 16_000,
+        let buffer = AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: AVAudioFrameCount(file.length)) else { throw UnreadableAudio() }
+      try file.read(into: buffer)
+      guard let samples = buffer.floatChannelData?[0] else { throw UnreadableAudio() }
+      do {
+        let speech = try self.speech ?? MemoraSpeech(model: model.path)
+        self.speech = speech
+        return try speech.hear(samples, count: Int(buffer.frameLength), language: language)
+      } catch { throw SpeechFailed().causedBy(error) }
+    }.runOnQueue(speechQueue)
+
+    AsyncFunction("stopHearing") { self.speech = nil }.runOnQueue(speechQueue)
   }
 
   /** Writes one block in the output's format. `nil` means the end, and writes what the converter still holds. */
