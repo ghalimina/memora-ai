@@ -1,4 +1,4 @@
-# iOS builds on Codemagic. Builds start by hand only, because the free plan has 250 Mac minutes a month.
+# iOS and Android builds on Codemagic. Builds start by hand only, because the free plan has 250 Mac minutes a month.
 # Use a personal account (teams get no free minutes) and never enable billing.
 workflows:
   ios-simulator:
@@ -80,3 +80,62 @@ workflows:
     artifacts:
       - $CM_BUILD_DIR/apps/mobile/memora-ios-unsigned.ipa
       - $CM_BUILD_DIR/apps/mobile/ios-build.log
+
+  android-release:
+    name: Android APK (the store version is built with EAS, see README)
+    instance_type: mac_mini_m2
+    max_build_duration: 60
+    working_directory: apps/mobile
+    environment: &android
+      groups:
+        - memora
+      node: 24
+      java: 17
+      vars:
+        CI: "1"
+        NODE_ENV: production
+        EXPO_NO_TELEMETRY: "1"
+    cache: &androidCache
+      cache_paths:
+        - $HOME/.npm
+        - $HOME/.gradle/caches
+    scripts:
+      - name: Check that the settings are there
+        script: |
+          test -n "$EXPO_PUBLIC_SUPABASE_URL" && test -n "$EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY" && test -n "$EXPO_PUBLIC_SUPPORT_EMAIL"
+      - name: Install packages
+        script: npm ci --no-audit --no-fund
+      - name: Create the Android project
+        script: npx expo prebuild --platform android --no-install
+      - name: Build
+        script: |
+          set -o pipefail
+          cd android && ./gradlew :app:assembleRelease --console=plain -PreactNativeArchitectures=arm64-v8a,armeabi-v7a 2>&1 | tee ../android-build.log
+    artifacts:
+      - $CM_BUILD_DIR/apps/mobile/android/app/build/outputs/apk/release/*.apk
+      - $CM_BUILD_DIR/apps/mobile/android-build.log
+
+  android-emulator:
+    name: Android APK for an emulator, against the local test server (supabase/tests/stack.ts, port 54999)
+    instance_type: mac_mini_m2
+    max_build_duration: 60
+    working_directory: apps/mobile
+    environment: *android
+    cache: *androidCache
+    scripts:
+      - name: Install packages
+        script: npm ci --no-audit --no-fund
+      - name: Create the Android project
+        script: |
+          npx expo prebuild --platform android --no-install
+          # Only this test build may use plain http, and only to reach the computer that runs the emulator.
+          sed -i '' 's/<application /<application android:usesCleartextTraffic="true" /' android/app/src/main/AndroidManifest.xml
+          grep -q usesCleartextTraffic android/app/src/main/AndroidManifest.xml
+      - name: Build
+        script: |
+          set -o pipefail
+          export EXPO_PUBLIC_SUPABASE_URL=http://10.0.2.2:54999 EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY=sb_publishable_local EXPO_PUBLIC_SUPPORT_EMAIL=help@example.com
+          cd android && ./gradlew :app:assembleRelease --console=plain -PreactNativeArchitectures=x86_64 2>&1 | tee ../android-build.log
+    artifacts:
+      - $CM_BUILD_DIR/apps/mobile/android/app/build/outputs/apk/release/*.apk
+      - $CM_BUILD_DIR/apps/mobile/android-build.log
