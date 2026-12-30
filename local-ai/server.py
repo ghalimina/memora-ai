@@ -19,9 +19,14 @@ if sys.platform == "win32":
                 os.add_dll_directory(d)
                 os.environ["PATH"] = d + os.pathsep + os.environ["PATH"]
 
+import av
 import httpx
 from fastapi import Depends, FastAPI, File, Form, Header, HTTPException, Request, UploadFile
 from faster_whisper import WhisperModel
+
+# PyAV 19 removed an option that faster-whisper 1.2.1 still passes, and without this every file is refused.
+_open = av.open
+av.open = lambda *args, metadata_errors=None, **options: _open(*args, **options)
 
 TOKEN = os.environ["LOCAL_AI_TOKEN"]
 if len(TOKEN) < 32:

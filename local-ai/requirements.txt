@@ -1,0 +1,12 @@
+# Python 3.12. Install: python -m venv .local/venv, then .local/venv/Scripts/pip install -r local-ai/requirements.txt
+faster-whisper==1.2.1
+ctranslate2==4.9.5
+av==19.1.0
+onnxruntime==1.32.0
+fastapi==0.170.2
+uvicorn==0.58.0
+httpx==0.29.0
+python-multipart==0.0.37
+# Only for an NVIDIA card
+nvidia-cublas-cu12==12.9.2.10
+nvidia-cudnn-cu12==9.29.0.40
