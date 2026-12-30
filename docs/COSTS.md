@@ -5,6 +5,8 @@
 | Service | Used for | Free limit we plan around | At the limit |
 | --- | --- | --- | --- |
 | Supabase | Sign-in, database, files, server functions | 500 MB database, 1 GB files | We delete old demo data |
+| The user's phone | Speech to text, with an open model that the user can download | None. It needs 4 GB of memory and 339 MB of space | The server does it |
+| Hugging Face | The download of that model | Free, without an account | The server does it |
 | Our own laptop | Speech to text, with an open model | None. It must be on and online, and needs about 20 seconds for 35 seconds of speech | Cloudflare takes over |
 | Cloudflare Workers AI | Backup speech to text, notes, answers, search | 10,000 neurons a day, reset at 2 AM Cairo | Groq takes over |
 | Groq | Backup for speech and answers | 100 requests and 2 hours of audio a day | Our PC takes over if it is on, otherwise the job waits |
@@ -36,6 +38,7 @@ The phone sends uncompressed audio (WAV), because the speech program on our lapt
 ## What keeps usage low
 
 - Silence is removed on the phone before anything is sent.
+- A phone with the speech model sends text instead of audio, which uses none of the free speech allowance.
 - A repeated question about unchanged notes is answered from a saved copy.
 - The AI is not called when search finds nothing.
 - Suggestions come from database rules, not AI.
@@ -51,6 +54,7 @@ The app is our own code. It uses open-source packages, listed in `package.json` 
 | Model | Used for | Licence |
 | --- | --- | --- |
 | [Cohere Transcribe 2.0](https://huggingface.co/CohereLabs/cohere-transcribe-2.0) (compressed: [Q5_K](https://huggingface.co/cstr/cohere-transcribe-2.0-GGUF), run by [CrispASR](https://github.com/CrispStrobe/CrispASR), MIT) | Speech to text on our laptop | Apache 2.0 |
+| [Cohere Transcribe 2.0 Nano](https://huggingface.co/CohereLabs/cohere-transcribe-2.0-nano) (compressed: [Q5_K](https://huggingface.co/cstr/cohere-transcribe-2.0-nano-GGUF)) | Speech to text on the phone | Apache 2.0 |
 | [Whisper large-v3-turbo](https://huggingface.co/openai/whisper-large-v3-turbo) | Backup speech to text | MIT |
 | [Whisper large-v3](https://huggingface.co/openai/whisper-large-v3) | Backup speech to text on Groq, when it is switched on | Apache 2.0 |
 | [Gemma 4](https://huggingface.co/google/gemma-4-26B-A4B-it) (26B on Cloudflare, E2B on our PC) | Notes and answers | Apache 2.0 |
@@ -59,3 +63,5 @@ The app is our own code. It uses open-source packages, listed in `package.json` 
 | [CAM++, from 3D-Speaker](https://www.modelscope.cn/models/iic/speech_campplus_sv_zh_en_16k-common_advanced) | Telling speakers apart, on the phone | Apache 2.0 |
 
 The CAM++ file ships inside the app as `voice.onnx`. It is a changed copy: steps were added at the start so it accepts plain audio. It runs with ONNX Runtime (MIT).
+
+The program for speech to text on the phone is in `apps/mobile/modules/memora-audio/speech`. `crispasr` comes from [CrispASR](https://github.com/CrispStrobe/CrispASR) 0.8.61 and `ggml` from its copy of [ggml](https://github.com/ggml-org/ggml). Both are MIT and have their licence files beside them. The files are unchanged, and the parts that phones do not need were left out. The app downloads the model itself only when the user asks, from one fixed version, and checks the file before using it.

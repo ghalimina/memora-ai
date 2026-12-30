@@ -4,7 +4,7 @@ Records the conversations you choose, writes the notes, decisions and tasks, and
 
 | Folder | What it is |
 | --- | --- |
-| `apps/mobile` | The iOS and Android app (Expo). `modules/memora-audio` measures and cuts audio on the phone |
+| `apps/mobile` | The iOS and Android app (Expo). `modules/memora-audio` measures and cuts audio on the phone, tells voices apart, and can turn speech into text |
 | `apps/web` | Static site: assistant consent page, privacy policy, terms |
 | `supabase` | Database with its access rules, and the server functions, including the MCP server |
 | `local-ai` | Optional backup AI on our own PC |
@@ -48,6 +48,8 @@ Two more scripts use the same web build. Both need `ffmpeg` and Chrome:
 | `apps/mobile/e2e/record-demo.ts` | A demo video from a sound file, with real models from `local-ai` |
 | `apps/mobile/e2e/store-shots.ts` | Store screenshots in both languages, from a filled demo account |
 
+Two workflows in GitHub Actions check speech to text on the phone. `phone-speech` records on a virtual Android phone, writes the text without internet, and fails if any audio leaves the phone. `speech-program` builds the same program for iPhones and tries it on an ARM computer and on a Mac.
+
 `local-ai/speech.ts` turns speech into text on a Windows laptop without a graphics card. Put `crispasr.exe` and its DLLs (the `windows-x86_64-cpu` file from [CrispASR 0.8.61](https://github.com/CrispStrobe/CrispASR/releases/tag/v0.8.61)) and [`cohere-transcribe-2-q5_k.gguf`](https://huggingface.co/cstr/cohere-transcribe-2.0-GGUF) in `.local/speech`, install the latest Microsoft Visual C++ Redistributable, and run `node local-ai/speech.ts`.
 
 The rest of `local-ai` runs the backup models on a Windows PC with an NVIDIA card: install `local-ai/requirements.txt`, put [Ollama](https://github.com/ollama/ollama/releases) in `.local/ollama`, start `local-ai/start.ps1`, then run `local-ai/setup.ps1` once in another window. It downloads about 6 GB.
@@ -68,6 +70,6 @@ The rest of `local-ai` runs the backup models on a Windows PC with an NVIDIA car
    ```
    `.env.functions` holds only the AI settings from `.env`.
 5. App: copy `apps/mobile/.env.example` to `apps/mobile/.env`, then `npx eas-cli build --profile preview -p android`.
-   iOS is built on Codemagic with `codemagic.yaml`: connect the repository to a personal account without billing, add the three app settings to a variable group named `memora`, and start "iOS simulator" by hand. "iOS release" builds the app for real iPhones, unsigned. Signing it needs an Apple Developer account. "Android APK" in the same file builds Android without an Expo account.
+   Building for iOS also needs CMake (`brew install cmake`). iOS is built on Codemagic with `codemagic.yaml`: connect the repository to a personal account without billing, add the three app settings to a variable group named `memora`, and start "iOS simulator" by hand. "iOS release" builds the app for real iPhones, unsigned. Signing it needs an Apple Developer account. "Android APK" in the same file builds Android without an Expo account.
 6. Check the result from outside: `node scripts/check-live.mjs https://<ref>.supabase.co https://<name>.pages.dev`.
 7. Claude: Settings, Connectors, add a custom connector with `https://<ref>.supabase.co/functions/v1/mcp`.
