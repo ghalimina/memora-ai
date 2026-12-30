@@ -39,6 +39,15 @@ node --env-file=.env evals/run.ts fill        # once
 node --env-file=.env evals/run.ts ask         # writes evals/RESULTS.md
 ```
 
+Two more scripts use the same web build. Both need `ffmpeg` and Chrome:
+
+| Script | What it makes |
+| --- | --- |
+| `apps/mobile/e2e/record-demo.ts` | A demo video from a sound file, with real models from `local-ai` |
+| `apps/mobile/e2e/store-shots.ts` | Store screenshots in both languages, from a filled demo account |
+
+`local-ai` runs the backup models on a Windows PC with an NVIDIA card: install `local-ai/requirements.txt`, put [Ollama](https://github.com/ollama/ollama/releases) in `.local/ollama`, start `local-ai/start.ps1`, then `ollama pull bge-m3` and `ollama pull gemma4:e2b`.
+
 ## Set it up
 
 1. Copy `.env.example` to `.env` and fill it in. Never commit it.
@@ -55,5 +64,5 @@ node --env-file=.env evals/run.ts ask         # writes evals/RESULTS.md
    ```
    `.env.functions` holds only the AI settings from `.env`.
 5. App: copy `apps/mobile/.env.example` to `apps/mobile/.env`, then `npx eas-cli build --profile preview -p android`.
-   iOS is built on Codemagic with `codemagic.yaml`: connect the repository to a personal account without billing, add the three app settings to a variable group named `memora`, and start "iOS simulator" by hand. A build for real iPhones also needs an Apple Developer account.
+   iOS is built on Codemagic with `codemagic.yaml`: connect the repository to a personal account without billing, add the three app settings to a variable group named `memora`, and start "iOS simulator" by hand. "iOS release" builds the app for real iPhones, unsigned. Signing it needs an Apple Developer account. "Android APK" in the same file builds Android without an Expo account.
 6. Claude: Settings, Connectors, add a custom connector with `https://<ref>.supabase.co/functions/v1/mcp`.
