@@ -13,8 +13,8 @@ if (!out || !DEMO_EMAIL || !DEMO_PASSWORD) throw new Error("Give the output fold
 const dist = fileURLToPath(new URL("../dist/", import.meta.url));
 const SIZES = { play: { width: 360, height: 640, deviceScaleFactor: 3 }, apple: { width: 440, height: 956, deviceScaleFactor: 3 } }; // 1080x1920 and 1320x2868
 const WORDS = {
-  en: { have: "I have an account", email: "Email", password: "Password", enter: "Sign in", agree: "I agree", personal: "Workspace: Personal", ask: "Ask", tasks: "Tasks", box: "Ask about this workspace", send: "Send", record: "Record", memories: "Memories", back: "Back", question: "How did the Lotus budget change?", thinking: "Looking through" },
-  ar: { have: "عندي حساب", email: "الإيميل", password: "كلمة السر", enter: "دخول", agree: "موافق", personal: "المساحة: شخصي", ask: "اسأل", tasks: "المهام", box: "اسأل عن المساحة دي", send: "ابعت", record: "سجّل", memories: "الذاكرة", back: "رجوع", question: "معاد إطلاق موقع لوتس اتغير لإمتى؟", thinking: "بدوّر في" },
+  en: { have: "I have an account", email: "Email", password: "Password", enter: "Sign in", agree: "I agree", personal: "Workspace: Personal", ask: "Ask", tasks: "Tasks", box: "Ask about this workspace", send: "Send", record: "Record", memories: "Memories", back: "Back", question: "What is wrong with the delivery fee?", session: "Lotus", clear: "Clear conversation", thinking: "Looking through" },
+  ar: { have: "عندي حساب", email: "الإيميل", password: "كلمة السر", enter: "دخول", agree: "موافق", personal: "المساحة: شخصي", ask: "اسأل", tasks: "المهام", box: "اسأل عن المساحة دي", send: "ابعت", record: "سجّل", memories: "الذاكرة", back: "رجوع", question: "زرار الطلب هيبقى لونه إيه؟", session: "لوتس", clear: "امسح المحادثة", thinking: "بدوّر في" },
 };
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const site = createServer(async (req, res) => {
@@ -49,10 +49,12 @@ for (const lang of ["en", "ar"] as const) {
   await press(p, w.have); await fill(p, w.email, DEMO_EMAIL); await fill(p, w.password, DEMO_PASSWORD); await press(p, w.enter); await wait(2500);
   if ((await p.evaluate(() => document.body.innerText)).includes(w.agree)) await press(p, w.agree);
   await press(p, w.personal); await press(p, WORKSPACE); await wait(1500); await shot("1-memories");
-  const first = await p.evaluateHandle(() => [...document.querySelectorAll<HTMLElement>("div,span")].find((e) => !e.children.length && /لوتس|Lotus/.test(e.innerText) && e.checkVisibility()));
+  const first = await p.evaluateHandle((x) => [...document.querySelectorAll<HTMLElement>("div,span")].find((e) => !e.children.length && e.innerText.includes(x) && e.checkVisibility()), w.session);
   if (!first.asElement()) throw new Error("No session about the project on the first screen");
   await (first as any).click(); await wait(1500); await shot("2-notes"); await press(p, w.back);
-  await press(p, w.ask); await fill(p, w.box, w.question); await press(p, w.send);
+  await press(p, w.ask); await wait(1200);
+  if (await p.$(`[aria-label="${w.clear}"]`)) { await press(p, w.clear); await press(p, w.clear); await wait(1200); } // an older conversation would push the answer off the screen
+  await fill(p, w.box, w.question); await press(p, w.send);
   await p.waitForFunction((x) => !document.body.innerText.includes(x), { timeout: 100_000 }, w.thinking); await wait(1500); await shot("3-ask");
   await press(p, w.tasks); await wait(1200); await shot("4-tasks");
   await press(p, w.memories); await press(p, w.record); await wait(1200); await shot("5-consent");
