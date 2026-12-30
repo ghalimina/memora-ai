@@ -17,7 +17,7 @@ type Hit = { session_id: string; session_title: string; started_at: string; star
 type SummaryHit = { session_id: string; title: string; started_at: string; overview: string };
 type Suggestion = { id: string; kind: "overdue_task" | "decision_without_follow_up"; tasks: { title: string; session_id: string | null; segment_ids: string[] } | null; decisions: { text: string; session_id: string; segment_ids: string[] } | null };
 
-const STEPS: Record<Job["step"], Key> = { prepare: "prepare", upload: "uploading", transcribe: "transcribe", speakers: "tellingApart", analyze: "analyze", embed: "embed" };
+const STEPS: Record<Job["step"], Key> = { prepare: "prepare", upload: "uploading", transcribe: "transcribe", words: "hearingAgain", speakers: "tellingApart", analyze: "analyze", embed: "embed" };
 export const openSource = (session: string, segment?: string) => router.push({ pathname: "/session/[id]", params: { id: session, ...(segment && { segment }) } });
 
 function JobCard({ job }: { job: Job }) {

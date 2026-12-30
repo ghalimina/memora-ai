@@ -14,7 +14,7 @@ const OPTIONS: RecordingOptions = {
   web: {},
 };
 
-type Start = { userId: string; workspaceId: string; keepAudio: boolean; language: "ar" | "en" | null; people: number | null };
+type Start = { userId: string; workspaceId: string; keepAudio: boolean; language: "ar" | "en" | null; people: number | null; phoneWords: boolean };
 type Recorder = {
   id: string | null; seconds: number; level: number; paused: boolean;
   /** The system took the microphone, for example for a phone call. */

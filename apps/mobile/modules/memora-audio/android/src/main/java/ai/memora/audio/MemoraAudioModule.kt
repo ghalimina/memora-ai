@@ -2,6 +2,7 @@ package ai.memora.audio
 
 import android.content.Context
 import android.net.Uri
+import android.os.Build
 import expo.modules.kotlin.exception.CodedException
 import expo.modules.kotlin.exception.Exceptions
 import expo.modules.kotlin.modules.Module
@@ -25,6 +26,12 @@ class MemoraAudioModule : Module() {
 
     AsyncFunction("voices") { uri: Uri, times: List<List<Double>> ->
       readable { describeVoices(context, uri, times) }.map { v -> v?.map { it.toDouble() } }
+    }
+
+    Function("canDictate") { canDictate(context) }
+
+    AsyncFunction("dictate") { uri: Uri, times: List<List<Double>>, language: String ->
+      if (Build.VERSION.SDK_INT >= 33) readable { dictate(context, uri, times, language) } else List(times.size) { null }
     }
 
     AsyncFunction("cut") { uri: Uri, outputDir: Uri, chunks: List<List<Double>> ->

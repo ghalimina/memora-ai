@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { Linking, View } from "react-native";
 import { router } from "expo-router";
 import { clock, useT } from "@/lib/i18n";
+import { phoneCanWrite } from "@/lib/jobs";
 import { useRecorder } from "@/lib/recorder";
 import { useApp } from "@/lib/session";
 import { PeopleChoice, type People } from "@/lib/people";
@@ -21,12 +22,12 @@ function Level() {
 
 export default function Record() {
   const { t, tError } = useT(), { user, workspace } = useApp(), r = useRecorder();
-  const [agreed, setAgreed] = useState(false), [keepAudio, setKeepAudio] = useState(false), [language, setLanguage] = useState<"auto" | "ar" | "en">("auto"), [people, setPeople] = useState<People>("auto");
+  const [agreed, setAgreed] = useState(false), [keepAudio, setKeepAudio] = useState(false), [language, setLanguage] = useState<"auto" | "ar" | "en">("auto"), [people, setPeople] = useState<People>("auto"), [phoneWords, setPhoneWords] = useState(false);
   const [busy, setBusy] = useState(false), [error, setError] = useState<"mic" | "other" | null>(null), [asking, setAsking] = useState(false);
 
   async function start() {
     setBusy(true); setError(null);
-    try { if (await r.start({ userId: user!.id, workspaceId: workspace!.id, keepAudio, language: language === "auto" ? null : language, people: people === "auto" ? null : Number(people) }) === "no_permission") setError("mic"); }
+    try { if (await r.start({ userId: user!.id, workspaceId: workspace!.id, keepAudio, language: language === "auto" ? null : language, people: people === "auto" ? null : Number(people), phoneWords: phoneWords && language !== "en" }) === "no_permission") setError("mic"); }
     catch { setError("other"); } finally { setBusy(false); }
   }
 
@@ -55,6 +56,7 @@ export default function Record() {
       <Toggle label={t("everyoneAgrees")} value={agreed} onChange={setAgreed} />
       <Toggle label={t("keepAudio")} info={t("keepAudioInfo")} value={keepAudio} onChange={setKeepAudio} />
       <Choice label={t("spoken")} value={language} onChange={setLanguage} options={[{ value: "auto", label: t("auto") }, { value: "ar", label: t("arabic") }, { value: "en", label: t("english") }]} />
+      {language !== "en" && phoneCanWrite() ? <Toggle label={t("phoneWords")} info={t("phoneWordsInfo")} value={phoneWords} onChange={setPhoneWords} /> : null}
       <PeopleChoice value={people} onChange={setPeople} />
       <View style={[S.row, { alignItems: "flex-start" }]}><Icon name="call-outline" size={18} /><T size="small" tone="soft" style={{ flex: 1 }}>{t("callsInfo")}</T></View>
       {error === "mic" ? <><Note text={t("micDenied")} /><Button kind="quiet" label={t("openSettings")} onPress={() => Linking.openSettings()} /></> : <Note text={error ? tError("internal") : null} />}

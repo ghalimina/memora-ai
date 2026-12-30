@@ -6,10 +6,11 @@ import { Directory, File, Paths } from "expo-file-system";
 import audio from "@audio";
 import { POLICY_VERSION } from "../../../../content/legal.mjs";
 import { planAudio, type Range } from "../../../../supabase/functions/_shared/silence.ts";
+import { betterWords } from "../../../../supabase/functions/_shared/better-words.ts";
 import { groupVoices } from "../../../../supabase/functions/_shared/speakers.ts";
 import { callFunction, errorCode, supabase, SUPABASE_KEY, SUPABASE_URL } from "./supabase";
 
-export type Step = "prepare" | "upload" | "transcribe" | "speakers" | "analyze" | "embed";
+export type Step = "prepare" | "upload" | "transcribe" | "words" | "speakers" | "analyze" | "embed";
 type Part = { ranges: Range[]; file: string; uploaded: boolean; done: boolean };
 export type Job = {
   id: string; userId: string; workspaceId: string; file: string; source: "recording" | "upload"; title: string;
@@ -18,6 +19,8 @@ export type Job = {
   people?: number | null;
   state: "recording" | "queued" | "working" | "waiting" | "failed"; step: Step; error?: string;
   durationMs?: number; parts?: Part[];
+  /** The user let the phone's own speech engine write the Arabic too. True until it was tried, and it is tried once. */
+  phoneWords?: boolean;
   /** Telling speakers apart was tried. It is tried once, so a phone that cannot do it still gets its notes. */
   voices?: boolean;
 };
@@ -186,6 +189,7 @@ async function processJob(id: string) {
     }
   }));
 
+  if (job().phoneWords) await hearAgain(id);
   if (!job().voices) await tellSpeakersApart(id);
 
   update(id, { step: "analyze" });
@@ -195,18 +199,44 @@ async function processJob(id: string) {
   forget(id); // the text is saved, so the phone's copy goes too
 }
 
+/** Whether this phone can write a recording with its own speech engine, like the keyboard's microphone does. */
+export const phoneCanWrite = () => { try { return audio?.canDictate?.() ?? false; } catch { return false; } };
+
+type Line = { id: string; start_ms: number; end_ms: number; text: string };
+async function savedLines(id: string): Promise<Line[]> {
+  const lines: Line[] = [];
+  for (let from = 0; ; from += 1000) { // the server returns at most 1000 rows at a time
+    const page = check(await supabase.from("segments").select("id, start_ms, end_ms, text").eq("session_id", id).order("chunk_index").order("ordinal").range(from, from + 999)) ?? [];
+    lines.push(...page);
+    if (page.length < 1000) return lines;
+  }
+}
+
+const MAX_AGAIN_MS = 20 * 60_000; // the engine takes about half as long as the talk did
+const EDGE_MS = 120; // so a word at the edge of a sentence is not cut
+/** The phone's own speech engine writes each Arabic sentence again, and its words are kept where both heard the same thing. */
+async function hearAgain(id: string) {
+  const j = find(id)!;
+  const session = check(await supabase.from("sessions").select("language").eq("id", id).single());
+  update(id, { step: "words", phoneWords: false }); // before the work, so a phone that cannot do it does not try for ever
+  if (session?.language !== "ar" || !audio?.dictate) return;
+  let total = 0;
+  const lines = (await savedLines(id)).filter((l) => l.end_ms - l.start_ms >= 500 && (total += l.end_ms - l.start_ms) <= MAX_AGAIN_MS);
+  if (!lines.length) return;
+  const heard = await audio.dictate(inFolder(id, j.file).uri, lines.map((l) => [Math.max(0, l.start_ms - EDGE_MS), l.end_ms + EDGE_MS]), "ar-EG").catch(() => null);
+  for (const [i, l] of lines.entries()) {
+    const text = betterWords(l.text, heard?.[i] ?? null);
+    if (text) check(await supabase.from("segments").update({ text }).eq("id", l.id));
+  }
+}
+
 const MIN_VOICE_MS = 600; // a shorter "yes" does not carry enough of a voice
 /** Compares the voices on this phone, where the recording still is, and saves only who said which sentence. */
 async function tellSpeakersApart(id: string) {
   const j = find(id)!;
   if (!audio?.voices) return;
   update(id, { step: "speakers" });
-  const lines: { id: string; start_ms: number; end_ms: number }[] = [];
-  for (let from = 0; ; from += 1000) { // the server returns at most 1000 rows at a time
-    const page = check(await supabase.from("segments").select("id, start_ms, end_ms").eq("session_id", id).order("chunk_index").order("ordinal").range(from, from + 999)) ?? [];
-    lines.push(...page);
-    if (page.length < 1000) break;
-  }
+  const lines = await savedLines(id);
   update(id, { voices: true }); // before the work, so a phone that runs out of memory does not try for ever
   const long = lines.filter((l) => l.end_ms - l.start_ms >= MIN_VOICE_MS);
   const vectors = long.length ? await audio.voices(inFolder(id, j.file).uri, long.map((l) => [l.start_ms, l.end_ms])).catch(() => null) : null;

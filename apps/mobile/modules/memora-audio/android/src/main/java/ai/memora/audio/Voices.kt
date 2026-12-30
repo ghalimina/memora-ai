@@ -17,6 +17,25 @@ private class Sentence(val index: Int, startMs: Double, endMs: Double) {
   var filled = 0
 }
 
+/** Reads the file as 16 kHz mono, whatever its own rate is. */
+internal fun eachSample(context: Context, uri: Uri, take: (Float) -> Unit) {
+  var sum = 0f
+  var count = 0
+  var phase = 0
+  decode(context, uri) { block, rate ->
+    for (x in block) {
+      sum += x
+      count++
+      phase += RATE
+      if (phase < rate) continue
+      val value = sum / count
+      while (phase >= rate) { phase -= rate; take(value) }
+      sum = 0f
+      count = 0
+    }
+  }
+}
+
 /** Describes the voice in each [start, end] (ms) as a list of numbers. Null where the file ended first. */
 internal fun describeVoices(context: Context, uri: Uri, times: List<List<Double>>): List<FloatArray?> {
   val result = arrayOfNulls<FloatArray>(times.size)
@@ -45,21 +64,7 @@ internal fun describeVoices(context: Context, uri: Uri, times: List<List<Double>
       }
       position++
     }
-    var sum = 0f
-    var count = 0
-    var phase = 0
-    decode(context, uri) { block, rate ->
-      for (x in block) {
-        sum += x
-        count++
-        phase += RATE
-        if (phase < rate) continue
-        val value = sum / count
-        while (phase >= rate) { phase -= rate; take(value) }
-        sum = 0f
-        count = 0
-      }
-    }
+    eachSample(context, uri, ::take)
   }
   options.close()
   return result.toList()
