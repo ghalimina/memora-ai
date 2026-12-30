@@ -38,8 +38,8 @@ workflows:
           APP=$(ls -d ios/build/Build/Products/Release-iphonesimulator/*.app | head -1)
           ditto -c -k --keepParent "$APP" memora-ios-simulator.zip
     artifacts:
-      - apps/mobile/memora-ios-simulator.zip
-      - apps/mobile/ios-build.log
+      - $CM_BUILD_DIR/apps/mobile/memora-ios-simulator.zip
+      - $CM_BUILD_DIR/apps/mobile/ios-build.log
 
   ios-release:
     name: iOS release for real iPhones, unsigned (needs an Apple account only to sign it)
@@ -78,5 +78,5 @@ workflows:
           APP=$(ls -d ios/build/Build/Products/Release-iphoneos/*.app | head -1)
           mkdir Payload && cp -R "$APP" Payload/ && ditto -c -k --keepParent Payload memora-ios-unsigned.ipa
     artifacts:
-      - apps/mobile/memora-ios-unsigned.ipa
-      - apps/mobile/ios-build.log
+      - $CM_BUILD_DIR/apps/mobile/memora-ios-unsigned.ipa
+      - $CM_BUILD_DIR/apps/mobile/ios-build.log

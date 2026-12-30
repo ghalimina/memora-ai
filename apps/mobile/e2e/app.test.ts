@@ -112,7 +112,10 @@ test("notes, sources, search and answers in English", async () => {
   const p = await signedIn("en");
   await press(p, "Workspace: Personal"); await sees(p, "Each workspace is separate"); await shot(p, "workspaces-sheet"); await press(p, "Acme");
   await sees(p, "Launch planning"); await sees(p, "This task is past its date"); await shot(p, "memories");
-  await fill(p, "Search what was said", "offer"); await sees(p, "Ahmed will send"); await shot(p, "search"); await fill(p, "Search what was said", " ");
+  await fill(p, "Search what was said", "offer"); await sees(p, "Ahmed will send"); await shot(p, "search");
+  // "budget" was never said in English. Only the summary has it.
+  await fill(p, "Search what was said", "budget"); await sees(p, "In summaries"); await sees(p, "The team agreed on the launch date and the budget."); await shot(p, "search-summary");
+  await fill(p, "Search what was said", "zebra"); await sees(p, "Nothing found in this workspace."); await fill(p, "Search what was said", " ");
   await press(p, "Launch planning"); await sees(p, "Launch on 10 January"); await sees(p, "Audio deleted"); await shot(p, "session");
   await press(p, "Source: We agreed the launch is on the tenth of January."); await sees(p, "0:05"); await shot(p, "transcript");
   await press(p, "Ahmed will send the price offer to the client by Thursday."); await fill(p, "Transcript", "Ahmed will send the price quote by Thursday."); await press(p, "Save"); await sees(p, "price quote by Thursday");

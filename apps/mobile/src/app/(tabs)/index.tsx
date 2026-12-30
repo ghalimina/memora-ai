@@ -14,6 +14,7 @@ import { Button, C, Card, Confirm, Empty, Field, Header, Icon, IconButton, Loadi
 
 type Row = { id: string; title: string; started_at: string; duration_ms: number; status: string; summaries: { overview: string } | null };
 type Hit = { session_id: string; session_title: string; started_at: string; start_ms: number; content: string; segment_ids: string[] };
+type SummaryHit = { session_id: string; title: string; started_at: string; overview: string };
 type Suggestion = { id: string; kind: "overdue_task" | "decision_without_follow_up"; tasks: { title: string; session_id: string | null; segment_ids: string[] } | null; decisions: { text: string; session_id: string; segment_ids: string[] } | null };
 
 const STEPS: Record<Job["step"], Key> = { prepare: "prepare", upload: "uploading", transcribe: "transcribe", speakers: "tellingApart", analyze: "analyze", embed: "embed" };
@@ -42,7 +43,7 @@ function JobCard({ job }: { job: Job }) {
 export default function Memories() {
   const { t, lang, tError } = useT(), { user, workspace } = useApp(), recorder = useRecorder();
   const jobs = useJobs().filter((j) => j.userId === user?.id && j.workspaceId === workspace?.id && j.state !== "recording");
-  const [query, setQuery] = useState(""), [hits, setHits] = useState<Hit[] | null>(null), [error, setError] = useState<string | null>(null);
+  const [query, setQuery] = useState(""), [hits, setHits] = useState<{ said: Hit[]; summaries: SummaryHit[] } | null>(null), [error, setError] = useState<string | null>(null);
   const [picked, setPicked] = useState<{ uri: string; name: string } | null>(null), [agreed, setAgreed] = useState(false), [people, setPeople] = useState<People>("auto"), [busy, setBusy] = useState(false);
   const sessions = useLoad<Row[]>(() => supabase.from("sessions").select("id, title, started_at, duration_ms, status, summaries(overview)").eq("workspace_id", workspace!.id).order("started_at", { ascending: false }).limit(100) as any, [workspace?.id]);
   const attention = useLoad<Suggestion[]>(async () => {
@@ -55,10 +56,14 @@ export default function Memories() {
     if (q.length < 2) return setHits(null);
     let live = true;
     const timer = setTimeout(async () => {
-      const r = await supabase.rpc("search_memories", { p_query: q, p_workspace: workspace!.id, p_limit: 20 });
+      const [said, summaries] = await Promise.all([
+        supabase.rpc("search_memories", { p_query: q, p_workspace: workspace!.id, p_limit: 20 }),
+        supabase.rpc("search_summaries", { p_query: q, p_workspace: workspace!.id, p_limit: 10 }),
+      ]);
       if (!live) return;
-      setError(r.error ? tError(await errorCode(r.error)) : null);
-      setHits(r.error ? [] : r.data as Hit[]);
+      const failed = said.error ?? summaries.error;
+      setError(failed ? tError(await errorCode(failed)) : null);
+      setHits({ said: (said.data ?? []) as Hit[], summaries: (summaries.data ?? []) as SummaryHit[] });
     }, 300);
     return () => { live = false; clearTimeout(timer); };
   }, [query, workspace?.id]);
@@ -101,9 +106,18 @@ export default function Memories() {
       <Header title={t("memories")}><WorkspaceSwitch /></Header>
       <Field label={t("search")} value={query} onChangeText={setQuery} returnKeyType="search" autoCorrect={false} clearButtonMode="while-editing" />
       <Note text={error ?? (sessions.error ? tError(sessions.error) : null)} />
-      {hits ? (hits.length ? hits.map((h) => (
+      {hits ? (hits.said.length || hits.summaries.length ? <>
+        {hits.summaries.length ? <T size="heading" accessibilityRole="header">{t("inSummaries")}</T> : null}
+        {hits.summaries.map((s) => (
+          <Card key={s.session_id} label={s.title || t("untitled")} onPress={() => openSource(s.session_id)}>
+            <T bold content={s.title || t("untitled")} numberOfLines={2} /><T size="small" tone="soft" content={s.overview} numberOfLines={3} /><T size="small" tone="soft">{day(s.started_at)}</T>
+          </Card>
+        ))}
+        {hits.said.length ? <T size="heading" accessibilityRole="header">{t("inTranscripts")}</T> : null}
+        {hits.said.map((h) => (
         <Card key={h.session_id + h.start_ms}><T size="small" bold content={h.session_title || t("untitled")} /><Quote text={h.content} ms={h.start_ms} where={day(h.started_at)} onPress={() => openSource(h.session_id, h.segment_ids[0])} /></Card>
-      )) : <Empty icon="search-outline" title={t("noResults")} />) : (
+        ))}
+      </> : <Empty icon="search-outline" title={t("noResults")} />) : (
         <>
           {jobs.map((j) => <JobCard key={j.id} job={j} />)}
           {sessions.data && attention.data?.length ? <T size="heading" accessibilityRole="header">{t("attention")}</T> : null}
