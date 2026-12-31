@@ -135,6 +135,8 @@ async function run() {
     const user = (await supabase.auth.getSession()).data.session?.user.id;
     for (let j; (j = jobs.findLast((x) => x.state === "queued" && x.userId === user));) {
       update(j.id, { state: "working", error: undefined });
+      // Android can stop an app when the screen goes dark, and this phone may need minutes for the text.
+      if (phoneReady()) await activateKeepAwakeAsync("speech").catch(() => {});
       try {
         await processJob(j.id);
         finished.forEach((f) => f());
@@ -144,7 +146,10 @@ async function run() {
         update(j.id, { state: WAIT.has(code) ? "waiting" : "failed", error: code });
       }
     }
-  } finally { running = false; }
+  } finally {
+    running = false;
+    await deactivateKeepAwake("speech").catch(() => {});
+  }
 }
 
 const fail = (code: string): never => { throw Object.assign(new Error(code), { code }); };
@@ -215,7 +220,6 @@ async function hearHere(id: string) {
   const tries = (n: number) => update(id, { phoneTries: n });
   const setPart = (i: number, change: Partial<Part>) => update(id, { parts: find(id)!.parts!.map((p, k) => (k === i ? { ...p, ...change } : p)) });
   update(id, { step: "transcribe" });
-  await activateKeepAwakeAsync("speech").catch(() => {}); // when the screen goes dark, Android stops the app in the middle of the text
   try {
     for (let i = 0; i < j.parts!.length; i++) {
       const p = find(id)?.parts?.[i] ?? fail("not_found");
@@ -238,10 +242,7 @@ async function hearHere(id: string) {
       }
       setPart(i, { done: true, heard: undefined });
     }
-  } finally {
-    await deactivateKeepAwake("speech").catch(() => {});
-    await stopListening();
-  }
+  } finally { await stopListening(); }
 }
 
 const MIN_VOICE_MS = 600; // a shorter "yes" does not carry enough of a voice
