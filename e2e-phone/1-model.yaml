@@ -1,0 +1,24 @@
+appId: ai.memora.team4
+---
+- launchApp
+- extendedWaitUntil: { visible: "I have an account", timeout: 90000 }
+- tapOn: "I have an account"
+- extendedWaitUntil: { visible: "Password", timeout: 20000 }
+- tapOn: { text: "Email", index: 1 }
+- inputText: "sara@example.com"
+- tapOn: { text: "Password", index: 1 }
+- inputText: "a-long-password"
+- pressKey: Enter
+- extendedWaitUntil: { visible: "Before your first recording", timeout: 40000 }
+- tapOn: "I agree"
+- extendedWaitUntil: { visible: "Settings", timeout: 40000 }
+- tapOn: "Settings"
+- scrollUntilVisible: { element: "Speech to text on this phone", timeout: 40000 }
+- takeScreenshot: 02-offer
+- scrollUntilVisible: { element: "Download", timeout: 20000 }
+- tapOn: "Download"
+- extendedWaitUntil: { visible: "Downloading.*", timeout: 20000 }
+- takeScreenshot: 03-downloading
+- extendedWaitUntil: { visible: "On. Keep the app open while it works.", timeout: 840000 }
+- takeScreenshot: 04-ready
+- tapOn: "Memories"
