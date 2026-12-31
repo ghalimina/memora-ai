@@ -1,0 +1,55 @@
+name: so-test
+on: { push: { branches: [so-test] } }
+permissions: { contents: read }
+jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - run: |
+          (sudo apt-get update -qq; sudo apt-get install -y -qq ffmpeg python3-numpy >/dev/null)
+          mkdir -p /tmp/w; B=$(ls -d $ANDROID_NDK_LATEST_HOME/toolchains/llvm/prebuilt/*/bin)
+          $B/aarch64-linux-android24-clang -shared -fPIC -o /tmp/w/liblog.so -Wl,-soname,liblog.so so/log.c
+          $B/aarch64-linux-android24-clang++ -std=c++20 -O2 -static-libstdc++ -o /tmp/w/harness so/harness.cpp -ldl
+          cp apps/mobile/modules/memora-audio/android/src/main/jniLibs/arm64-v8a/*.so /tmp/w/; sha256sum /tmp/w/*.so
+          /usr/bin/python3 so/talks.py /tmp/w
+          for n in ismailia oud talk; do ffmpeg -v error -i so/$n.m4a -ar 16000 -ac 1 -bitexact -map_metadata -1 /tmp/w/$n.wav; done
+          cd so; for n in egy1 egy2 egy3 talk ismailia oud; do node cut.mjs $GITHUB_WORKSPACE/supabase/functions/_shared/silence.ts /tmp/w/$n.wav /tmp/w/part-$n; done
+      - uses: actions/upload-artifact@v4
+        with: { name: w, path: /tmp/w, retention-days: 1 }
+  hear:
+    needs: prepare
+    strategy:
+      fail-fast: false
+      matrix:
+        engine: [alaa-plain-auto, alaa-i8mm-auto, alaa-i8mm-ar, big, nano-q5]
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - uses: actions/download-artifact@v4
+        with: { name: w, path: /tmp/w }
+      - run: |
+          E=${{ matrix.engine }}; N=https://huggingface.co/cstr/cohere-transcribe-2.0-nano-GGUF/resolve/e6ea048e799a67d0d41085ccb48d72f34a6aaecb/cohere-transcribe-2-nano
+          case $E in alaa*) U=$N-q8_0.gguf;; nano-q5) U=$N-q5_k.gguf;; big) U=https://huggingface.co/cstr/cohere-transcribe-2.0-GGUF/resolve/main/cohere-transcribe-2-q5_k.gguf;; esac
+          curl -fsSL -o /tmp/w/m.gguf $U & 
+          P="$(ls /tmp/w/part-egy* /tmp/w/part-talk* /tmp/w/part-ismailia* /tmp/w/part-oud*)"
+          if [[ $E == alaa* ]]; then
+            docker pull -q termux/termux-docker:aarch64; wait; chmod -R a+rwX /tmp/w; chmod a+x /tmp/w/harness
+            L=libmemora_speech.so; [[ $E == *i8mm* ]] && L=libmemora_speech_i8mm.so; G=-; [[ $E == *-ar ]] && G=ar
+            timeout 900 docker run --rm --privileged -v /tmp/w:/tmp/w -e LD_LIBRARY_PATH=/tmp/w --entrypoint /tmp/w/harness termux/termux-docker:aarch64 /tmp/w/$L /tmp/w/m.gguf 3 $G $P > /tmp/out.txt || echo "ended with $?"
+            node so/split.mjs /tmp/out.txt
+          else
+            S=apps/mobile/modules/memora-audio/speech; sed -i 's/"armv8.2-a+dotprod"/"armv8.2-a+dotprod+fp16+i8mm"/' $S/CMakeLists.txt
+            export CC=clang CXX=clang++; cmake -S $S -B /tmp/b >/tmp/c.log && cmake --build /tmp/b -j 4 >>/tmp/c.log 2>&1; wait
+            T=$(find /tmp/b -name speech-test -type f | head -1)
+            for p in $P; do timeout 200 $T /tmp/w/m.gguf $p 3 > $p.txt 2>$p.sec || echo "stopped $p"; done
+          fi
+          cd so; for p in $P; do [ -s $p.txt ] && echo "PART $(basename $p) $(node seen.mjs $p $p.txt) [$(tail -1 $p.sec)]" || echo "PART $(basename $p) NO TEXT"; done
+          for n in egy1 egy2 egy3; do echo "== $n"; node lost.mjs /tmp/w/$n.wav.json $(ls /tmp/w/part-$n-*.wav.txt); done
+          for p in $P; do echo "TEXT $(basename $p) $(head -1 $p.txt)"; done
