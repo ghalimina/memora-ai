@@ -11,9 +11,15 @@ appId: ai.memora.team4
 - pressKey: Enter
 - extendedWaitUntil: { visible: "Before your first recording", timeout: 40000 }
 - tapOn: "I agree"
-- extendedWaitUntil: { visible: "Settings", timeout: 40000 }
-- tapOn: "Settings"
-- scrollUntilVisible: { element: "Speech to text on this phone", timeout: 40000 }
+- extendedWaitUntil: { visible: "No memories yet", timeout: 90000 }
+- waitForAnimationToEnd: { timeout: 8000 }
+- repeat:
+    times: 5
+    while: { notVisible: "Used today" }
+    commands:
+      - tapOn: "Settings"
+      - extendedWaitUntil: { visible: "Used today", timeout: 10000, optional: true }
+- scrollUntilVisible: { element: "Speech to text on this phone", timeout: 90000 }
 - takeScreenshot: 02-offer
 - scrollUntilVisible: { element: "Download", timeout: 20000 }
 - tapOn: "Download"
@@ -21,4 +27,9 @@ appId: ai.memora.team4
 - takeScreenshot: 03-downloading
 - extendedWaitUntil: { visible: "On. Keep the app open while it works.", timeout: 840000 }
 - takeScreenshot: 04-ready
-- tapOn: "Memories"
+- repeat:
+    times: 5
+    while: { notVisible: "Record" }
+    commands:
+      - tapOn: "Memories"
+      - extendedWaitUntil: { visible: "Record", timeout: 10000, optional: true }

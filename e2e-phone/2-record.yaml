@@ -1,6 +1,13 @@
 appId: ai.memora.team4
 ---
-- tapOn: "Record"
+- extendedWaitUntil: { visible: "Record", timeout: 60000 }
+- repeat:
+    times: 5
+    while: { notVisible: "Everyone here knows.*" }
+    commands:
+      - tapOn: "Record"
+      - extendedWaitUntil: { visible: "Everyone here knows.*", timeout: 10000, optional: true }
+- waitForAnimationToEnd: { timeout: 5000 }
 - tapOn: "Everyone here knows.*"
 - tapOn: "Start recording"
 - extendedWaitUntil: { visible: "Finish", timeout: 60000 }
