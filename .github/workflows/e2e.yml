@@ -75,7 +75,9 @@ jobs:
           done
           adb devices; [ "$(timeout 10 adb shell getprop sys.boot_completed | tr -d '\r')" = 1 ] || { tail -60 results/emulator.log; free -m; exit 1; }
           for s in window_animation_scale transition_animation_scale animator_duration_scale; do adb shell settings put global $s 0; done
+          adb shell settings put global hide_error_dialogs 1; adb shell settings put system screen_off_timeout 1800000
           adb install -g apps/mobile/app-test.apk; free -m
+          sleep 75; adb shell input keyevent KEYCODE_HOME; adb shell uptime
       - name: Download the model, record, and write the text offline
         run: bash e2e-phone/run.sh
       - if: always()
@@ -83,32 +85,3 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: phone-speech, path: results }
-  real-app:
-    runs-on: ubuntu-latest
-    timeout-minutes: 45
-    defaults: { run: { working-directory: apps/mobile } }
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with: { node-version: 24 }
-      - uses: actions/setup-java@v4
-        with: { distribution: temurin, java-version: 17 }
-      - name: Build
-        env:
-          CI: "1"
-          NODE_ENV: production
-          EXPO_NO_TELEMETRY: "1"
-          U: ${{ secrets.EXPO_PUBLIC_SUPABASE_URL }}
-          K: ${{ secrets.EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY }}
-          M: ${{ secrets.EXPO_PUBLIC_SUPPORT_EMAIL }}
-        run: |
-          test -n "$U" && test -n "$K" && test -n "$M"
-          (yes || true) | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager "platforms;android-37.0" "build-tools;37.0.0" "cmake;3.22.1" "ndk;27.1.12297006" >/dev/null
-          printf 'EXPO_PUBLIC_SUPABASE_URL=%s\nEXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY=%s\nEXPO_PUBLIC_SUPPORT_EMAIL=%s\n' "$U" "$K" "$M" > .env
-          (cd ../.. && npm ci --include=dev --no-audit --no-fund); npm ci --include=dev --no-audit --no-fund && npx tsc --noEmit && echo "types ok" && npx expo prebuild --platform android --no-install
-          (cd android && ./gradlew :app:assembleRelease -PreactNativeArchitectures=arm64-v8a --console=plain | tail -30)
-          A=$(ls android/app/build/outputs/apk/release/*.apk); cp $A memora-android.apk; ls -l memora-android.apk; sha256sum memora-android.apk modules/memora-audio/android/src/main/jniLibs/arm64-v8a/*; unzip -lv memora-android.apk | grep "\.so"
-          $ANDROID_HOME/build-tools/37.0.0/zipalign -c -P 16 4 memora-android.apk && echo "16 KB pages ok"
-          $ANDROID_HOME/build-tools/37.0.0/apksigner verify --print-certs memora-android.apk | head -3
-      - uses: actions/upload-artifact@v4
-        with: { name: memora-android, path: apps/mobile/memora-android.apk, retention-days: 7 }
