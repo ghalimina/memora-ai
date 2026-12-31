@@ -1,3 +1,9 @@
 appId: ai.memora.team4
 ---
-- tapOn: "Finish"
+- repeat:
+    times: 4
+    while: { visible: "Finish" }
+    commands:
+      - tapOn: "Finish"
+      - extendedWaitUntil: { notVisible: "Finish", timeout: 10000, optional: true }
+- assertNotVisible: "Finish"
