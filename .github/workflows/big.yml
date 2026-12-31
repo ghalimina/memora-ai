@@ -1,0 +1,104 @@
+name: phone-big
+on: { push: { branches: [phone-big-test] } }
+permissions: { contents: read }
+jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 14
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - run: |
+          (sudo apt-get update -qq; sudo apt-get install -y -qq ffmpeg python3-numpy >/dev/null) &
+          (yes || true) | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager "ndk;27.1.12297006" >/dev/null
+          NDK=$ANDROID_HOME/ndk/27.1.12297006; S=apps/mobile/modules/memora-audio/android; mkdir -p /tmp/w/old /tmp/w/new
+          cp $S/src/main/jniLibs/arm64-v8a/*.so /tmp/w/old/
+          git clone -q --depth 1 -b v0.8.61 https://github.com/CrispStrobe/CrispASR /tmp/crisp; cd /tmp/crisp; git submodule status ggml || true; [ -f ggml/src/ggml.c ] || git submodule update -q --init --depth 1 ggml; git -C ggml log -1 --format=%H; cd $GITHUB_WORKSPACE
+          node $S/speech/build.mjs /tmp/crisp /tmp/crisp/ggml $NDK /tmp/work; cp $S/src/main/jniLibs/arm64-v8a/*.so /tmp/w/new/; ls -l /tmp/w/*/; sha256sum /tmp/w/new/*
+          B=$(ls -d $NDK/toolchains/llvm/prebuilt/*/bin); $B/llvm-readelf -d /tmp/w/new/libmemora_speech.so | grep NEEDED
+          $B/aarch64-linux-android24-clang -shared -fPIC -o /tmp/w/liblog.so -Wl,-soname,liblog.so so/log.c
+          $B/aarch64-linux-android24-clang++ -std=c++20 -O2 -static-libstdc++ -o /tmp/w/harness so/harness.cpp -ldl; wait
+          /usr/bin/python3 so/talks.py /tmp/w
+          for n in ismailia oud talk; do ffmpeg -v error -i so/$n.m4a -ar 16000 -ac 1 -bitexact -map_metadata -1 /tmp/w/$n.wav; done
+          /usr/bin/python3 so/other.py /tmp/w
+          cd so; for n in egy1 egy2 egy3 talk ismailia oud; do node cut.mjs $GITHUB_WORKSPACE/supabase/functions/_shared/silence.ts /tmp/w/$n.wav /tmp/w/part-$n; done
+      - uses: actions/upload-artifact@v4
+        with: { name: w, path: /tmp/w, retention-days: 2 }
+  hear:
+    needs: prepare
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: right-1, set: egy1, lib: new/libmemora_speech_i8mm.so, model: big, threads: 4 }
+          - { name: right-2, set: egy2, lib: new/libmemora_speech_i8mm.so, model: big, threads: 4 }
+          - { name: right-3, set: egy3, lib: new/libmemora_speech_i8mm.so, model: big, threads: 4 }
+          - { name: older-phone-1, set: egy1, lib: new/libmemora_speech.so, model: big, threads: 4 }
+          - { name: kinds, set: "other talk ismailia", lib: new/libmemora_speech_i8mm.so, model: big, threads: 4 }
+          - { name: music, set: oud, lib: new/libmemora_speech_i8mm.so, model: big, threads: 4 }
+          - { name: two-threads, set: egy1, lib: new/libmemora_speech_i8mm.so, model: big, threads: 2 }
+          - { name: three-threads, set: egy1, lib: new/libmemora_speech_i8mm.so, model: big, threads: 3 }
+          - { name: busy, set: egy1, lib: new/libmemora_speech_i8mm.so, model: big, threads: 4, busy: 3 }
+          - { name: memory-2500, set: egy1, lib: new/libmemora_speech_i8mm.so, model: big, threads: 4, memory: 2500m }
+          - { name: memory-2000, set: egy1, lib: new/libmemora_speech_i8mm.so, model: big, threads: 4, memory: 2000m }
+          - { name: memory-1500, set: egy1, lib: new/libmemora_speech_i8mm.so, model: big, threads: 4, memory: 1500m }
+          - { name: long, set: "egy1 egy2 egy3 egy1 egy2 egy3 egy1", lib: new/libmemora_speech_i8mm.so, model: big, threads: 4 }
+          - { name: before-2, set: egy1, lib: old/libmemora_speech_i8mm.so, model: small, threads: 2 }
+          - { name: before-3, set: egy1, lib: old/libmemora_speech_i8mm.so, model: small, threads: 3 }
+          - { name: before-4, set: egy1, lib: old/libmemora_speech_i8mm.so, model: small, threads: 4 }
+          - { name: before-busy, set: egy1, lib: old/libmemora_speech_i8mm.so, model: small, threads: 4, busy: 3 }
+    name: "${{ matrix.name }}"
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 14
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - uses: actions/download-artifact@v4
+        with: { name: w, path: /tmp/w }
+      - run: |
+          case ${{ matrix.model }} in small) U=https://huggingface.co/cstr/cohere-transcribe-2.0-nano-GGUF/resolve/e6ea048e799a67d0d41085ccb48d72f34a6aaecb/cohere-transcribe-2-nano-q8_0.gguf;; big) U=https://huggingface.co/cstr/cohere-transcribe-2.0-GGUF/resolve/22225efed010d41d55c7b6e188111088fab07be4/cohere-transcribe-2-q5_k.gguf;; esac
+          curl -fsSL -o /tmp/w/m.gguf $U & docker pull -q termux/termux-docker:aarch64; wait; sha256sum /tmp/w/m.gguf; chmod -R a+rwX /tmp/w; chmod a+x /tmp/w/harness
+          P=""; for s in ${{ matrix.set }}; do P="$P $(ls /tmp/w/part-$s*.wav)"; done
+          for i in $(seq 1 ${{ matrix.busy || 0 }}); do (timeout 600 sh -c 'while :; do :; done' &) ; done
+          M="${{ matrix.memory }}"; [ -n "$M" ] && M="--memory $M --memory-swap $M"
+          timeout 560 docker run --rm --privileged $M -v /tmp/w:/tmp/w -e LD_LIBRARY_PATH=/tmp/w --entrypoint /tmp/w/harness termux/termux-docker:aarch64 /tmp/w/${{ matrix.lib }} /tmp/w/m.gguf ${{ matrix.threads }} - $P > /tmp/out.txt 2>/tmp/err.txt || echo "ENDED with $?"
+          grep -E "OPEN|MEM" /tmp/err.txt | sed -n '1,3p;$p'; grep -vE "OPEN|MEM" /tmp/err.txt | tail -3 || true
+          echo "SECONDS $(grep -a '^@@' /tmp/out.txt | awk '{print $2 $3}' | tr '\n' ' ')"
+          node so/split.mjs /tmp/out.txt; cd so
+          for p in $(echo $P | tr ' ' '\n' | sort -u); do [ -s $p.txt ] && echo "PART $(basename $p) $(node seen.mjs $p $p.txt)" || echo "PART $(basename $p) NO TEXT"; done
+          for n in egy1 egy2 egy3; do F=$(ls /tmp/w/part-$n-*.wav.txt 2>/dev/null || true); [ -n "$F" ] && echo "$n $(node lost.mjs /tmp/w/$n.wav.json $F)"; done; true
+  app:
+    needs: prepare
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    defaults: { run: { working-directory: apps/mobile } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 17 }
+      - uses: actions/download-artifact@v4
+        with: { name: w, path: /tmp/w }
+      - name: Build
+        env:
+          CI: "1"
+          NODE_ENV: production
+          EXPO_NO_TELEMETRY: "1"
+          U: ${{ secrets.EXPO_PUBLIC_SUPABASE_URL }}
+          K: ${{ secrets.EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY }}
+          M: ${{ secrets.EXPO_PUBLIC_SUPPORT_EMAIL }}
+        run: |
+          test -n "$U" && test -n "$K" && test -n "$M"
+          cp /tmp/w/new/*.so modules/memora-audio/android/src/main/jniLibs/arm64-v8a/
+          (yes || true) | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager "platforms;android-37.0" "build-tools;37.0.0" "cmake;3.22.1" "ndk;27.1.12297006" >/dev/null
+          printf 'EXPO_PUBLIC_SUPABASE_URL=%s\nEXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY=%s\nEXPO_PUBLIC_SUPPORT_EMAIL=%s\n' "$U" "$K" "$M" > .env
+          npm ci --include=dev --no-audit --no-fund && npx tsc --noEmit && npx expo prebuild --platform android --no-install
+          (cd android && ./gradlew :app:assembleRelease -PreactNativeArchitectures=arm64-v8a --console=plain | tail -30)
+          A=$(ls android/app/build/outputs/apk/release/*.apk); cp $A memora-android.apk; ls -l memora-android.apk; sha256sum memora-android.apk; unzip -lv memora-android.apk | grep "\.so"
+          $ANDROID_HOME/build-tools/37.0.0/zipalign -c -P 16 4 memora-android.apk && echo "16 KB pages ok"
+          $ANDROID_HOME/build-tools/37.0.0/apksigner verify --print-certs memora-android.apk | head -3
+      - uses: actions/upload-artifact@v4
+        with: { name: memora-android, path: apps/mobile/memora-android.apk, retention-days: 7 }
