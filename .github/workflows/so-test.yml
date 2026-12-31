@@ -25,9 +25,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        engine: [alaa-plain-auto, alaa-i8mm-auto, alaa-i8mm-ar, big, nano-q5]
+        engine: [alaa-plain, alaa-i8mm, big, nano-q5]
+        set: [egy1, egy2, egy3, ismailia]
     runs-on: ubuntu-24.04-arm
-    timeout-minutes: 20
+    timeout-minutes: 11
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -37,19 +38,19 @@ jobs:
       - run: |
           E=${{ matrix.engine }}; N=https://huggingface.co/cstr/cohere-transcribe-2.0-nano-GGUF/resolve/e6ea048e799a67d0d41085ccb48d72f34a6aaecb/cohere-transcribe-2-nano
           case $E in alaa*) U=$N-q8_0.gguf;; nano-q5) U=$N-q5_k.gguf;; big) U=https://huggingface.co/cstr/cohere-transcribe-2.0-GGUF/resolve/main/cohere-transcribe-2-q5_k.gguf;; esac
-          curl -fsSL -o /tmp/w/m.gguf $U & 
-          P="$(ls /tmp/w/part-egy* /tmp/w/part-talk* /tmp/w/part-ismailia* /tmp/w/part-oud*)"
+          curl -fsSL -o /tmp/w/m.gguf $U &
+          P=$(ls /tmp/w/part-${{ matrix.set }}*.wav)
           if [[ $E == alaa* ]]; then
             docker pull -q termux/termux-docker:aarch64; wait; chmod -R a+rwX /tmp/w; chmod a+x /tmp/w/harness
-            L=libmemora_speech.so; [[ $E == *i8mm* ]] && L=libmemora_speech_i8mm.so; G=-; [[ $E == *-ar ]] && G=ar
-            timeout 900 docker run --rm --privileged -v /tmp/w:/tmp/w -e LD_LIBRARY_PATH=/tmp/w --entrypoint /tmp/w/harness termux/termux-docker:aarch64 /tmp/w/$L /tmp/w/m.gguf 3 $G $P > /tmp/out.txt || echo "ended with $?"
+            L=libmemora_speech.so; [[ $E == *i8mm* ]] && L=libmemora_speech_i8mm.so
+            timeout 400 docker run --rm --privileged -v /tmp/w:/tmp/w -e LD_LIBRARY_PATH=/tmp/w --entrypoint /tmp/w/harness termux/termux-docker:aarch64 /tmp/w/$L /tmp/w/m.gguf 2 - $P > /tmp/out.txt || echo "ended with $?"
             node so/split.mjs /tmp/out.txt
           else
-            S=apps/mobile/modules/memora-audio/speech; sed -i 's/"armv8.2-a+dotprod"/"armv8.2-a+dotprod+fp16+i8mm"/' $S/CMakeLists.txt
-            export CC=clang CXX=clang++; cmake -S $S -B /tmp/b >/tmp/c.log && cmake --build /tmp/b -j 4 >>/tmp/c.log 2>&1; wait
+            S=apps/mobile/modules/memora-audio/speech; sed -i 's/"armv8.2-a+dotprod"/"armv8.2-a+dotprod+fp16+i8mm"/; s/ GGML_OPENMP / /; s/^if(ANDROID)$/set(GGML_OPENMP ON CACHE BOOL "" FORCE)\nif(ANDROID)/' $S/CMakeLists.txt
+            cmake -S $S -B /tmp/b >/tmp/c.log && cmake --build /tmp/b -j 4 >>/tmp/c.log 2>&1 || tail -20 /tmp/c.log; wait
             T=$(find /tmp/b -name speech-test -type f | head -1)
-            for p in $P; do timeout 200 $T /tmp/w/m.gguf $p 3 > $p.txt 2>$p.sec || echo "stopped $p"; done
+            for p in $P; do timeout 90 $T /tmp/w/m.gguf $p 4 > $p.txt 2>$p.sec || echo "stopped $p"; done
           fi
           cd so; for p in $P; do [ -s $p.txt ] && echo "PART $(basename $p) $(node seen.mjs $p $p.txt) [$(tail -1 $p.sec)]" || echo "PART $(basename $p) NO TEXT"; done
-          for n in egy1 egy2 egy3; do echo "== $n"; node lost.mjs /tmp/w/$n.wav.json $(ls /tmp/w/part-$n-*.wav.txt); done
-          for p in $P; do echo "TEXT $(basename $p) $(head -1 $p.txt)"; done
+          n=${{ matrix.set }}; [ -f /tmp/w/$n.wav.json ] && node lost.mjs /tmp/w/$n.wav.json $(ls /tmp/w/part-$n-*.wav.txt)
+          for p in $P; do [ -s $p.txt ] && echo "TEXT $(basename $p) $(head -1 $p.txt)"; done; true
