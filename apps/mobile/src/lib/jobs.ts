@@ -3,6 +3,7 @@
 import { useSyncExternalStore } from "react";
 import { getCalendars } from "expo-localization";
 import { Directory, File, Paths } from "expo-file-system";
+import { activateKeepAwakeAsync, deactivateKeepAwake } from "expo-keep-awake";
 import audio, { type Heard } from "@audio";
 import { POLICY_VERSION } from "../../../../content/legal.mjs";
 import { planAudio, type Range } from "../../../../supabase/functions/_shared/silence.ts";
@@ -214,6 +215,7 @@ async function hearHere(id: string) {
   const tries = (n: number) => update(id, { phoneTries: n });
   const setPart = (i: number, change: Partial<Part>) => update(id, { parts: find(id)!.parts!.map((p, k) => (k === i ? { ...p, ...change } : p)) });
   update(id, { step: "transcribe" });
+  await activateKeepAwakeAsync("speech").catch(() => {}); // when the screen goes dark, Android stops the app in the middle of the text
   try {
     for (let i = 0; i < j.parts!.length; i++) {
       const p = find(id)?.parts?.[i] ?? fail("not_found");
@@ -236,7 +238,10 @@ async function hearHere(id: string) {
       }
       setPart(i, { done: true, heard: undefined });
     }
-  } finally { await stopListening(); }
+  } finally {
+    await deactivateKeepAwake("speech").catch(() => {});
+    await stopListening();
+  }
 }
 
 const MIN_VOICE_MS = 600; // a shorter "yes" does not carry enough of a voice
