@@ -1,4 +1,4 @@
-// Lets the app run Cohere Transcribe 2.0 Nano on the phone. The model code is CrispASR's (MIT); this file only connects it to Kotlin.
+// Lets the app run Cohere Transcribe 2.0 on the phone. The model code is CrispASR's (MIT); this file only connects it to Kotlin.
 #include <jni.h>
 #include <cstdio>
 #include <string>

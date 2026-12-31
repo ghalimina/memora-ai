@@ -1,4 +1,4 @@
-libmemora_speech.so and libmemora_speech_i8mm.so contain code from these two projects, both under the MIT licence.
+libmemora_speech.so and libmemora_speech_i8mm.so contain code from these two projects, both under the MIT licence, and the LLVM OpenMP runtime at the end.
 
 == CrispASR 0.8.61, https://github.com/CrispStrobe/CrispASR
 
@@ -48,3 +48,7 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+== LLVM OpenMP runtime, from the Android NDK, https://openmp.llvm.org
+
+Apache License 2.0 with LLVM Exceptions, https://llvm.org/LICENSE.txt

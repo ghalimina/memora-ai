@@ -10,8 +10,8 @@ import java.security.MessageDigest
 
 private const val RATE = 16_000
 private const val GB = 1024L * 1024 * 1024
-private const val MIN_PHONE_MEMORY = 5L * GB // sold as 6 GB. The system keeps a part of it for itself
-private const val MIN_FREE_MEMORY = GB
+private const val MIN_PHONE_MEMORY = 13L * GB / 2 // sold as 8 GB. The system keeps a part of it for itself
+private const val MIN_FREE_MEMORY = 2L * GB
 
 class PhoneSpeechFailed(why: String) : CodedException("phone_speech_failed", why, null)
 

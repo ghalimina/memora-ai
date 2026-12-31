@@ -39,7 +39,7 @@ for (const [name, march] of Object.entries(kinds)) {
   objects[name] = sources.map((src, i) => {
     const out = join(work, name, `${i}-${basename(src)}.o`), plain = src.endsWith(".c");
     if (time(out) < time(src)) jobs.push(["clang" + (plain ? "" : "++"), ["--target=aarch64-linux-android24", plain ? "-std=c11" : "-std=c++20", "-O3", "-DNDEBUG", `-march=${march}`, "-fPIC",
-      "-fvisibility=hidden", "-ffunction-sections", "-fdata-sections", "-w", "-D_GNU_SOURCE", "-DGGML_USE_CPU_REPACK", "-DGGML_USE_LLAMAFILE", "-DGGML_USE_CPU",
+      "-fvisibility=hidden", "-ffunction-sections", "-fdata-sections", "-w", "-D_GNU_SOURCE", "-DGGML_USE_CPU_REPACK", "-DGGML_USE_LLAMAFILE", "-DGGML_USE_CPU", "-DGGML_USE_OPENMP", "-fopenmp", // without OpenMP, threads that wait for a busy core made it many times slower
       ...[join(work, "gen"), join(ggml, "include"), g, cpu, c, join(crisp, "include")].map((d) => `-I${d}`), "-o", out, "-c", src]]);
     return out;
   });
@@ -48,7 +48,7 @@ console.log(`${jobs.length} files to compile`);
 await Promise.all([0, 1].map(async () => { for (let j; (j = jobs.shift());) await run(...j); }));
 for (const name of Object.keys(kinds)) {
   const out = join(libs, `lib${name}.so`);
-  await run("clang++", ["--target=aarch64-linux-android24", "-shared", "-static-libstdc++", "-Wl,--gc-sections", "-Wl,-z,max-page-size=16384", "-Wl,-z,defs", "-Wl,--build-id=none", "-s",
+  await run("clang++", ["--target=aarch64-linux-android24", "-shared", "-static-libstdc++", "-fopenmp", "-static-openmp", "-Wl,--gc-sections", "-Wl,-z,max-page-size=16384", "-Wl,-z,defs", "-Wl,--build-id=none", "-s",
     `-Wl,--version-script=${join(work, "gen/exports.txt")}`, `-Wl,-soname,lib${name}.so`, "-o", out, ...objects[name], "-llog", "-lm", "-ldl"]);
   console.log(out, statSync(out).size);
 }

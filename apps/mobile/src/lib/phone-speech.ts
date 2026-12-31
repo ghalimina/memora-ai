@@ -3,10 +3,10 @@ import { useSyncExternalStore } from "react";
 import { Directory, DownloadTask, File, Paths } from "expo-file-system";
 import audio, { type Heard } from "@audio";
 
-/** Cohere Transcribe 2.0 Nano (Apache 2.0), a fixed version, so the checksum always matches. */
+/** Cohere Transcribe 2.0, the full model that our laptop also runs (Apache 2.0), a fixed version, so the checksum always matches. */
 const MODEL = {
-  url: "https://huggingface.co/cstr/cohere-transcribe-2.0-nano-GGUF/resolve/e6ea048e799a67d0d41085ccb48d72f34a6aaecb/cohere-transcribe-2-nano-q8_0.gguf",
-  name: "nano-q8.gguf", bytes: 504498240, sha256: "190d17c4cc5eb57cea55d4b8dae41ec1c033c6f7e8a7bd1efcd526d0cc4e9037",
+  url: "https://huggingface.co/cstr/cohere-transcribe-2.0-GGUF/resolve/22225efed010d41d55c7b6e188111088fab07be4/cohere-transcribe-2-q5_k.gguf",
+  name: "full-q5.gguf", bytes: 1517371360, sha256: "f13ebce25f139a2cff7055b185a54238bc63f47f849ca41cedc5592a9761bb41",
 };
 const SPARE = 200_000_000; // room the phone needs besides the file
 
